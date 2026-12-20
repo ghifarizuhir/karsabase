@@ -17,9 +17,11 @@ Combine structured objects and views, Markdown documents, infinite freehand boar
 
 ## Download
 
-Pre-built installers for `v0.1.0` will be published on GitHub Releases once the launch build is tagged.
+Pre-built binaries for `v0.1.0` are available on [GitHub Releases](https://github.com/ghifarizuhir/karsabase/releases/tag/v0.1.0):
 
-- Verify downloads against the published `SHA-256` checksums.
+- **Windows installer (x64, NSIS):** [`karsabase_0.1.0_x64-setup.exe`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.0/karsabase_0.1.0_x64-setup.exe) (4.71 MiB)
+- **CLI helper:** [`karsabase-cli.exe`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.0/karsabase-cli.exe)
+- Verify downloads against the published [`SHA256SUMS.txt`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.0/SHA256SUMS.txt) (`SHA-256` checksums).
 - _Note:_ Release binaries are not yet code-signed or configured with an auto-updater (see [`SECURITY.md`](SECURITY.md)).
 
 ## Development
