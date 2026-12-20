@@ -58,4 +58,4 @@ The Local API runs on `http://127.0.0.1:31019` (disabled by default; enable in *
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 Ghifari.
+Licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 Karsalabs.

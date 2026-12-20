@@ -9,11 +9,12 @@ Single source of truth for **`karsabase-web`** (landing page & public docs) and 
 - **Name:** `karsabase` (lowercase wordmark)
 - **One-liner:** Local-first, object-based knowledge workspace built with Tauri v2, Svelte 5, and SQLite.
 - **Short tagline options:**
-  - *Your knowledge, structured on disk.*
-  - *Local-first. Structured. Agent-ready.*
-  - *Docs, boards, and databases — as plain files you own.*
+  - *Your local-first knowledge workspace — built for humans and AI agents.*
+  - *Docs, boards, and databases as plain files — ready for AI agents.*
+  - *Local-first. Structured. AI-agent native.*
+  - *Your files on disk. Your AI agents, safely scoped.*
 - **Audience:** Developers, technical writers, researchers, indie builders, and teams who want Notion/Capacities-style structured objects + infinite boards without cloud lock-in, plus safe local AI agent workflows.
-- **License:** Apache-2.0 (`Copyright 2026 Ghifari`)
+- **License:** Apache-2.0 (`Copyright 2026 Karsalabs`)
 - **Current Release:** `v0.1.0` (MVP)
 
 ---
