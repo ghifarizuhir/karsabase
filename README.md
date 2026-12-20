@@ -1,0 +1,61 @@
+# karsabase
+
+**Local-first, object-based knowledge workspace** — built with **Tauri v2**, **Svelte 5**, and **SQLite**.
+
+Combine structured objects and views, Markdown documents, infinite freehand boards, Mermaid diagrams, and scoped AI agent access in one fast desktop app where your files stay on disk.
+
+> **Screenshots / Hero Demo:** _Coming in v0.1.0 launch assets._
+
+## Features
+
+- **Linked Folder Spaces (no lock-in)** — Point karsabase at any local folder. Documents are plain `.md` files (with frontmatter preserved verbatim) and boards are Git-friendly `.kboard.json` files. SQLite is a fast, rebuildable index.
+- **Structured objects & views** — Define object types with custom properties and backlinks, then switch seamlessly between **Table**, **Kanban**, **List**, and **Gallery** views.
+- **Documents & Mermaid diagrams** — Block-based editor with built-in Mermaid rendering (sanitized via DOMPurify).
+- **Infinite boards** — Freehand drawing, shapes, and diagrams saved as canonical JSON (viewport state kept separately in SQLite to avoid noisy diffs).
+- **Safe AI agent access (default off)** — Connect agents through the local HTTP API (`127.0.0.1:31019`) or MCP stdio (`karsabase-cli`) with per-space `read`/`read_write` API keys, pairing approval, rate limits, and audit logs.
+- **Local-first & offline** — No cloud account required. Strict CSP and minimal Tauri capabilities.
+
+## Download
+
+Pre-built installers for `v0.1.0` will be published on GitHub Releases once the launch build is tagged.
+
+- Verify downloads against the published `SHA-256` checksums.
+- _Note:_ Release binaries are not yet code-signed or configured with an auto-updater (see [`SECURITY.md`](SECURITY.md)).
+
+## Development
+
+Prerequisites: Node.js 20+, Rust (stable), and [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```bash
+npm install
+npm run check          # svelte-check + TypeScript
+npm run build          # Vite production build to dist/
+npm run tauri dev      # Desktop app (Vite port 1440)
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+Build the CLI helper:
+
+```bash
+cargo build --manifest-path src-tauri/Cargo.toml --bin karsabase-cli
+```
+
+- Vite dev server port: `1440` (override with `KARSABASE_VITE_PORT`; note `tauri.conf.json` `devUrl` uses `1440`).
+- Database location: AppData `karsabase.db` (override directory with `KARSABASE_DATA_DIR`).
+
+## Local HTTP API & MCP
+
+The Local API runs on `http://127.0.0.1:31019` (disabled by default; enable in **Settings → Local API**).
+
+- Full endpoint, pairing, error format, and client docs: [`docs/LOCAL_API.md`](docs/LOCAL_API.md)
+- Machine-readable index: `GET /v1`
+- Security model & OWASP checklist: [`SECURITY.md`](SECURITY.md)
+
+## Contributing & Feedback
+
+- Found a bug or have an idea? Open an issue using the repository issue templates.
+- Changes are tracked in [`CHANGELOG.md`](CHANGELOG.md).
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 Ghifari.

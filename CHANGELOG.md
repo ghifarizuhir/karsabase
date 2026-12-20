@@ -1,0 +1,18 @@
+# Changelog
+
+All notable changes to **karsabase** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - Unreleased (MVP Launch Baseline)
+
+### Added
+- **Local-first object-based workspace** built with Tauri v2, Svelte 5, and SQLite (WAL + FTS5).
+- **Linked Folder Spaces** backed by plain files on disk (`.md` documents + `.kboard.json` boards) with verbatim frontmatter preservation, SHA-256 conflict guards, atomic writes, path-jail enforcement, and recycle-bin deletes.
+- **Structured Object Types & Views**: custom properties, backlinks (`object_links`), and Table, Kanban, List, and Gallery views.
+- **Block editor & Mermaid diagrams**: strict Mermaid rendering with DOMPurify sanitization.
+- **Infinite boards**: freehand drawing (`perfect-freehand`), board elements, and canonical Git-friendly JSON (viewport stored separately in SQLite).
+- **Local HTTP API (`127.0.0.1:31019`) & MCP stdio server**: default off, pairing flow, scoped per-space `read`/`read_write` API keys (`krt_` prefix), rate limiting, and persistent audit logging.
+- **`karsabase-cli`** binary (`status`, `space`, `doc`, `board`, `key`, `mcp`) and agent-connect helpers.
+- **CI & security baselines**: GitHub Actions CI, Dependabot config, OWASP Top 10 checklist (`SECURITY.md`), and Tauri CSP hardening.
