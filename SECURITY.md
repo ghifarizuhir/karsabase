@@ -62,7 +62,8 @@ Status: ✅ ada kontrol · ⚠️ parsial / ada gap · ❌ belum ada
 - [x] Header hardening Local API: `Content-Type: application/json; charset=utf-8`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `WWW-Authenticate` pada 401, dukungan `Retry-After` (`local_api/http.rs`)
 - [x] `bundle.active: true` + set ikon lengkap (`32x32`, `128x128`, `128x128@2x`, `icon.icns`, `icon.ico`) di `src-tauri/tauri.conf.json`; build rilis + installer NSIS sudah diverifikasi
 - [x] Devtools tidak diaktifkan di rilis (fitur `devtools` tidak ada di dependency `tauri`; release build tidak membuka devtools)
-- [x] Keputusan signing/updater: auto-updater **belum** dipakai; signing rilis dilakukan manual bila diperlukan (lihat bagian bawah)
+- [x] Keputusan signing/updater: auto-updater (download + install otomatis) **belum** dipakai; signing rilis dilakukan manual bila diperlukan. Pengecekan update hanya notifikasi read-only ke GitHub Releases API dan tombol di sidebar membuka halaman rilis (lihat bagian bawah)
+- [x] Plugin/kapabilitas Tauri tidak bertambah untuk update check: request HTTP dilakukan di Rust (`reqwest` + OS TLS) dan URL dibuka lewat command tervalidasi (`open_release_page_cmd`), bukan plugin shell/opener di frontend
 
 ### A06 — Vulnerable & Outdated Components ⚠️
 
@@ -90,7 +91,7 @@ Status: ✅ ada kontrol · ⚠️ parsial / ada gap · ❌ belum ada
 - [x] Backup `.karsabase.bak` dihapus setelah connect sukses
 - [x] Path jail strict: setiap komponen path dicek `symlink_metadata` dan symlink ditolak (`resolve_jailed_path`), semua linked-folder write memakai `atomic_write_jailed` (revalidasi sebelum create/write/rename, temp file `create_new`), folder creation via `create_jailed_dir_all`, read linked file via `read_file_nofollow` (`O_NOFOLLOW` di Unix)
 - [ ] TOCTOU residual antar validasi dan operasi file (cap-std/dirfd belum dipakai; risiko lokal rendah, opsi 4b terdokumentasi di rencana)
-- [ ] Belum ada signing/updater otomatis (keputusan: belum dipakai; signing manual bila diperlukan)
+- [ ] Belum ada signing/auto-updater penuh (keputusan: belum dipakai; signing manual bila diperlukan). Update check hanya notifikasi tanpa download/install otomatis
 
 ### A09 — Security Logging & Monitoring ✅
 
@@ -106,8 +107,9 @@ Status: ✅ ada kontrol · ⚠️ parsial / ada gap · ❌ belum ada
 
 ### A10 — SSRF ✅
 
-- [x] Tidak ada outbound HTTP di backend; tidak ada URL fetch dari input user
-- [x] Frontend tidak memuat resource remote (`index.html`, `app.css` bersih)
+- [x] Tidak ada outbound HTTP dari input user dan tidak ada URL fetch dari input user. Satu-satunya request keluar adalah cek versi read-only ke endpoint tetap `https://api.github.com/repos/ghifarizuhir/karsabase/releases/latest` (`src-tauri/src/update_check.rs`): timeout 4s connect / 8s total, maksimal 1×/24 jam (cache di tabel `settings` key `update_check`), hanya mengirim header standar (`User-Agent: karsabase/<versi>`, `Accept`, `X-GitHub-Api-Version`), tanpa data workspace/identitas; gagal/offline = diam
+- [x] URL yang dibuka untuk tombol update dibatasi allowlist prefix `https://github.com/ghifarizuhir/karsabase/releases/` dan karakter ASCII printable; URL dari response API yang tidak lolos diganti ke `https://github.com/ghifarizuhir/karsabase/releases/latest`; tidak ada download/eksekusi otomatis
+- [x] Frontend tidak memuat resource remote (`index.html`, `app.css` bersih; CSP `connect-src 'self' ipc: http://ipc.localhost` tidak diubah, fetch update terjadi di Rust bukan webview)
 - [x] Local API hanya loopback
 - [ ] Jika nanti ada fitur import URL/preview bookmark: allowlist skema, blok IP private/link-local/metadata
 
@@ -142,14 +144,15 @@ curl -i -X POST -H "Authorization: Bearer krt_..." \
 - [x] `bundle.active: true`, ikon lengkap, dan target bundle (`"all"`) terpasang di `src-tauri/tauri.conf.json`
 - [x] Build rilis `npm run tauri build -- --no-bundle` dan installer Windows (`--bundles nsis`) sukses
 - [x] Devtools tidak diaktifkan (fitur `devtools` tidak masuk dependency; release build default menonaktifkannya)
-- [ ] Tentukan signing/updater bila suatu saat auto-update dipakai (saat ini belum; signing rilis manual)
+- [ ] Tentukan signing/updater penuh bila suatu saat auto-update (download + install otomatis) dipakai; saat ini hanya update check notifikasi dan signing rilis manual
 - [ ] Verifikasi ulang CSP (`script-src 'self'`, tanpa `unsafe-eval`) setelah perubahan frontend
 - [ ] Jalankan seluruh verifikasi cepat di atas pada commit rilis
 
 ## Keputusan signing/updater
 
-- Auto-updater belum digunakan: tidak ada `tauri-plugin-updater`, `createUpdaterArtifacts`, atau public key updater di repo.
-- Rilis saat ini berupa build/installer manual. Bila signing code (Windows Authenticode) atau updater ditambahkan nanti, lakukan sebagai perubahan terpisah dengan manajemen kunci yang aman.
+- Auto-updater penuh (download + install otomatis) belum digunakan: tidak ada `tauri-plugin-updater`, `createUpdaterArtifacts`, atau public key updater di repo.
+- Pengecekan update bersifat **notifikasi saja**: command Rust `check_for_update_cmd` (`src-tauri/src/update_check.rs`) memanggil `https://api.github.com/repos/ghifarizuhir/karsabase/releases/latest` maksimal sekali per 24 jam (cache di tabel `settings`, key `update_check`), membandingkan versi semver dengan versi aplikasi, lalu UI menampilkan tombol **Update available** di bawah sidebar hanya jika versi rilis lebih baru. Tombol memanggil `open_release_page_cmd` yang memvalidasi URL terhadap allowlist dan membuka halaman rilis GitHub di browser default. Tidak ada download atau eksekusi kode otomatis.
+- Rilis saat ini berupa build/installer manual. Bila signing code (Windows Authenticode) atau auto-updater penuh ditambahkan nanti, lakukan sebagai perubahan terpisah dengan manajemen kunci yang aman.
 
 ## Prioritas perbaikan berikutnya
 

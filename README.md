@@ -14,6 +14,7 @@ Combine structured objects and views, Markdown documents, infinite freehand boar
 - **Infinite boards** — Freehand drawing, shapes, and diagrams saved as canonical JSON (viewport state kept separately in SQLite to avoid noisy diffs).
 - **Safe AI agent access (default off)** — Connect agents through the local HTTP API (`127.0.0.1:31019`) or MCP stdio (`karsabase-cli`) with per-space `read`/`read_write` API keys, pairing approval, rate limits, and audit logs.
 - **Local-first & offline** — No cloud account required. Strict CSP and minimal Tauri capabilities.
+- **Update notifications** — On launch (at most once every 24 hours) karsabase checks the latest GitHub Release and shows an **Update available** button at the bottom of the sidebar when a newer version exists. The button opens the release page for a manual download; updates are never installed automatically.
 
 ## Download
 
@@ -22,7 +23,7 @@ Pre-built binaries for `v0.1.1` are available on [GitHub Releases](https://githu
 - **Windows installer (x64, NSIS):** [`karsabase_0.1.1_x64-setup.exe`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.1/karsabase_0.1.1_x64-setup.exe) (4.71 MiB)
 - **CLI helper:** [`karsabase-cli.exe`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.1/karsabase-cli.exe) (3.32 MiB)
 - Verify downloads against the published [`SHA256SUMS.txt`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.1/SHA256SUMS.txt) (`SHA-256` checksums).
-- _Note:_ Release binaries are not yet code-signed or configured with an auto-updater (see [`SECURITY.md`](SECURITY.md)).
+- _Note:_ Release binaries are not yet code-signed and do not auto-install updates. The app only checks GitHub Releases for a newer version (at most once per 24 hours) and links to the release page (see [`SECURITY.md`](SECURITY.md)).
 
 The Windows installer also installs `karsabase-cli.exe` next to `karsabase.exe` and adds that folder to the user `PATH` (removed again on uninstall). After installing, open a new terminal and run `karsabase-cli status`. The standalone `karsabase-cli.exe` download above is optional (same binary) for machines without the desktop app or manual placement on `PATH`.
 

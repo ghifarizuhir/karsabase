@@ -27,6 +27,8 @@
     isLinkedSpace?: boolean;
     isSyncingSpace?: boolean;
     onSyncSpace?: () => void | Promise<void>;
+    availableUpdateVersion?: string | null;
+    onOpenUpdate?: () => void | Promise<void>;
     onOpenCollection: (typeId: string | null) => void;
     onSetTypeFilter?: (typeId: string | null) => void | Promise<void>;
     onOpenArchive: () => void;
@@ -58,6 +60,8 @@
     isLinkedSpace = false,
     isSyncingSpace = false,
     onSyncSpace,
+    availableUpdateVersion = null,
+    onOpenUpdate,
     onOpenCollection,
     onSetTypeFilter,
     onOpenArchive,
@@ -708,6 +712,29 @@
       </button>
     {/if}
   </div>
+
+  {#if availableUpdateVersion && onOpenUpdate}
+    <div class="sidebar-update">
+      <button
+        type="button"
+        class="sidebar-update-btn"
+        title={`Update available: v${availableUpdateVersion} — open GitHub Releases to download`}
+        aria-label={`Update available: version ${availableUpdateVersion}. Open release page.`}
+        onclick={() => onOpenUpdate()}
+      >
+        <span class="sidebar-update-icon" aria-hidden="true">
+          <Icon name="download" size={14} />
+        </span>
+        <span class="sidebar-update-text">
+          <span class="sidebar-update-label">Update available</span>
+          <span class="sidebar-update-version">v{availableUpdateVersion}</span>
+        </span>
+        <span class="sidebar-update-arrow" aria-hidden="true">
+          <Icon name="chevron-right" size={13} />
+        </span>
+      </button>
+    </div>
+  {/if}
 </aside>
 
 <style>
@@ -1047,6 +1074,81 @@
     flex-direction: column;
     gap: 16px;
     padding-right: 2px;
+  }
+
+  .sidebar-update {
+    flex-shrink: 0;
+    padding: 2px 2px 0;
+  }
+
+  .sidebar-update-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(74, 222, 128, 0.32);
+    background: rgba(74, 222, 128, 0.1);
+    color: var(--text-primary);
+    text-align: left;
+    transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
+  }
+
+  .sidebar-update-btn:hover {
+    background: rgba(74, 222, 128, 0.18);
+    border-color: rgba(74, 222, 128, 0.5);
+  }
+
+  .sidebar-update-btn:active {
+    transform: translateY(1px);
+  }
+
+  .sidebar-update-btn:focus-visible {
+    outline: 2px solid var(--accent-green);
+    outline-offset: 1px;
+  }
+
+  .sidebar-update-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: rgba(74, 222, 128, 0.18);
+    color: var(--accent-green);
+  }
+
+  .sidebar-update-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+
+  .sidebar-update-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sidebar-update-version {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--accent-green);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sidebar-update-arrow {
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--text-secondary);
   }
 
   .cards-stack {

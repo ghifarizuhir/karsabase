@@ -3006,6 +3006,25 @@ export async function getDbDataVersion(): Promise<number | null> {
   return await invoke<number>("get_db_data_version_cmd");
 }
 
+export interface UpdateCheckResult {
+  available: boolean;
+  current_version: string;
+  latest_version: string | null;
+  release_url: string | null;
+  last_checked_at: number | null;
+  from_cache: boolean;
+}
+
+export async function checkForUpdate(force = false): Promise<UpdateCheckResult | null> {
+  if (!isTauriRuntime()) return null;
+  return await invoke<UpdateCheckResult>("check_for_update_cmd", { force });
+}
+
+export async function openReleasePage(url: string): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke("open_release_page_cmd", { url });
+}
+
 export async function setLocalApiEnabled(
   enabled: boolean,
   port?: number

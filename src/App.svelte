@@ -21,6 +21,7 @@
     COVER_PRESETS,
     OBJECT_ICON_PRESETS,
     archiveObject,
+    checkForUpdate,
     checkObjectDiskStatus,
     collectAncestorFolderPaths,
     createFolder,
@@ -49,6 +50,7 @@
     loadWorkspaceSnapshot,
     normalizeFolderPath,
     openLinkedFolderSpace,
+    openReleasePage,
     parsePropertyValue,
     pickNativeFolder,
     prepareFolderImport,
@@ -74,6 +76,7 @@
     type ObjectWithProperties,
     type PropertyDef,
     type Space,
+    type UpdateCheckResult,
     type ViewDef,
     type WorkspaceSnapshot,
   } from "$lib/workspace";
@@ -175,6 +178,7 @@
   let showSettingsModal = $state(false);
   let settingsInitialTab = $state<"space" | "appearance" | "code" | "diagrams" | "ai_apps" | "local_api" | "shortcuts">("space");
   let incomingPairing = $state<PendingPairingView | null>(null);
+  let availableUpdate = $state<UpdateCheckResult | null>(null);
   let archivedItems = $state<ObjectSummary[]>([]);
 
   let showIconPicker = $state(false);
@@ -984,9 +988,34 @@
     }
   }
 
+  async function checkForAppUpdate() {
+    try {
+      const result = await checkForUpdate(false);
+      if (result?.available && result.latest_version && result.release_url) {
+        availableUpdate = result;
+      }
+    } catch {
+      // Offline or GitHub unreachable: stay quiet and retry on a later launch.
+    }
+  }
+
+  async function handleOpenUpdate() {
+    const url = availableUpdate?.release_url;
+    if (!url) return;
+    try {
+      await openReleasePage(url);
+    } catch {
+      pushToast(
+        "Could not open the release page. Visit github.com/ghifarizuhir/karsabase/releases",
+        { tone: "danger" }
+      );
+    }
+  }
+
   onMount(() => {
     window.addEventListener("keydown", handleGlobalKeydown);
     void initSettings();
+    void checkForAppUpdate();
     void refreshSnapshot().catch(showError);
     void listenVaultFsChanged((payload) => {
       void handleExternalVaultChange(payload.space_id);
@@ -1784,6 +1813,10 @@
         {isLinkedSpace}
         {isSyncingSpace}
         onSyncSpace={handleSyncActiveSpace}
+        availableUpdateVersion={availableUpdate?.available
+          ? availableUpdate.latest_version
+          : null}
+        onOpenUpdate={handleOpenUpdate}
         onOpenCollection={(tid) => openCollection(tid)}
         onSetTypeFilter={handleSetTypeFilter}
         onOpenArchive={handleOpenArchive}

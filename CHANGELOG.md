@@ -5,6 +5,11 @@ All notable changes to **karsabase** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Update available button in the sidebar**: on launch, karsabase checks the latest GitHub Release at most once every 24 hours (cached in SQLite `settings`) and compares it with the running version. When a newer version exists, an **Update available · vX.Y.Z** button appears at the bottom of the sidebar and opens the GitHub release page for manual download. When up to date (or offline with no known update), no button is shown. Updates are never downloaded or installed automatically.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added
