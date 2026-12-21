@@ -18,6 +18,8 @@
   import type { SettingsTab } from "$lib/features/settings/settingsTabs";
   import ToastHost, { type ToastItem } from "$lib/components/ToastHost.svelte";
   import { initSettings } from "$lib/settings.svelte";
+  import { toastState, pushToast, dismissToast, disposeToasts } from "$lib/stores/toasts.svelte";
+  import { updateState, checkForAppUpdate, openUpdateReleaseUrl } from "$lib/stores/updateState.svelte";
   import {
     archiveObject,
     checkForUpdate,
@@ -93,9 +95,6 @@
   let saveStatus = $state<"idle" | "saving" | "saved">("idle");
   let saveStatusTimer: ReturnType<typeof setTimeout> | null = null;
   let activeSaves = 0;
-  let toasts = $state<ToastItem[]>([]);
-  let toastTimers = new Map<string, ReturnType<typeof setTimeout>>();
-
   function beginSaving() {
     activeSaves++;
     if (saveStatusTimer) {
@@ -120,38 +119,6 @@
     }, 1600);
   }
 
-  function dismissToast(id: string) {
-    const t = toastTimers.get(id);
-    if (t) {
-      clearTimeout(t);
-      toastTimers.delete(id);
-    }
-    toasts = toasts.filter((item) => item.id !== id);
-  }
-
-  function pushToast(
-    message: string,
-    opts?: {
-      tone?: "default" | "success" | "danger";
-      actionLabel?: string;
-      onAction?: () => void | Promise<void>;
-      durationMs?: number;
-    }
-  ) {
-    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const next: ToastItem = {
-      id,
-      message,
-      tone: opts?.tone ?? "default",
-      actionLabel: opts?.actionLabel,
-      onAction: opts?.onAction,
-    };
-    toasts = [...toasts.slice(-3), next];
-    const timer = setTimeout(() => {
-      dismissToast(id);
-    }, opts?.durationMs ?? 3200);
-    toastTimers.set(id, timer);
-  }
   let backlinks = $state<BacklinkItem[]>([]);
   let activeTypeFilter = $state<string | null>(null);
 
@@ -176,7 +143,6 @@
   let showSettingsModal = $state(false);
   let settingsInitialTab = $state<SettingsTab>("space");
   let incomingPairing = $state<PendingPairingView | null>(null);
-  let availableUpdate = $state<UpdateCheckResult | null>(null);
   let archivedItems = $state<ObjectSummary[]>([]);
 
   let showIconPicker = $state(false);
@@ -976,30 +942,6 @@
     }
   }
 
-  async function checkForAppUpdate() {
-    try {
-      const result = await checkForUpdate(false);
-      if (result?.available && result.latest_version && result.release_url) {
-        availableUpdate = result;
-      }
-    } catch {
-      // Offline or GitHub unreachable: stay quiet and retry on a later launch.
-    }
-  }
-
-  async function handleOpenUpdate() {
-    const url = availableUpdate?.release_url;
-    if (!url) return;
-    try {
-      await openReleasePage(url);
-    } catch {
-      pushToast(
-        "Could not open the release page. Visit github.com/ghifarizuhir/karsabase/releases",
-        { tone: "danger" }
-      );
-    }
-  }
-
   onMount(() => {
     window.addEventListener("keydown", handleGlobalKeydown);
     void initSettings();
@@ -1129,8 +1071,7 @@
     }
     if (titleSaveTimer) clearTimeout(titleSaveTimer);
     if (saveStatusTimer) clearTimeout(saveStatusTimer);
-    for (const t of toastTimers.values()) clearTimeout(t);
-    toastTimers.clear();
+    disposeToasts();
   });
 
   async function handleCreateObject(
@@ -1787,10 +1728,10 @@
         {isLinkedSpace}
         {isSyncingSpace}
         onSyncSpace={handleSyncActiveSpace}
-        availableUpdateVersion={availableUpdate?.available
-          ? availableUpdate.latest_version
+        availableUpdateVersion={updateState.available?.available
+          ? updateState.available.latest_version
           : null}
-        onOpenUpdate={handleOpenUpdate}
+        onOpenUpdate={openUpdateReleaseUrl}
         onOpenCollection={(tid) => openCollection(tid)}
         onSetTypeFilter={handleSetTypeFilter}
         onOpenArchive={handleOpenArchive}
@@ -2126,7 +2067,7 @@
   </div>
 </div>
 
-<ToastHost {toasts} onDismiss={dismissToast} />
+<ToastHost toasts={toastState.items} onDismiss={dismissToast} />
 
 {#if showCommandPalette && snapshot}
   <CommandPalette
