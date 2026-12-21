@@ -7,6 +7,7 @@ import {
   OBJ_A,
   OBJ_B,
   OBJ_BOARD,
+  OTHER_SPACE_ID,
   PAGE_TYPE,
   SPACE_ID,
   deferred,
@@ -16,6 +17,7 @@ import {
   makeFolderSnapshot,
   makeFolderSpace,
   makeSnapshot,
+  makeSpace,
   makeView,
 } from "./testFixtures";
 
@@ -693,6 +695,28 @@ describe("local API changes and data_version polling", () => {
     await sync.handleLocalApiDataChange(SPACE_ID, "obj-a");
 
     expect(api.loadWorkspaceSnapshot).toHaveBeenCalledTimes(1);
+    expect(api.getObjectDetail).not.toHaveBeenCalled();
+  });
+
+  it("ignores a stale local API snapshot when the active space changes while loading", async () => {
+    ws.snapshot = makeSnapshot();
+    ws.selectedObjectId = "obj-a";
+    ws.activeObjectDetail = makeDetailFor("obj-a");
+    ws.viewMode = { kind: "object", objectId: "obj-a" };
+    const pending = deferred<ReturnType<typeof makeSnapshot>>();
+    api.loadWorkspaceSnapshot.mockReturnValue(pending.promise);
+
+    const req = sync.handleLocalApiDataChange(SPACE_ID, "obj-a");
+    const otherSnap = makeSnapshot({
+      spaces: [makeSpace(), makeSpace({ id: OTHER_SPACE_ID, name: "Other" })],
+      active_space_id: OTHER_SPACE_ID,
+    });
+    ws.snapshot = otherSnap;
+    pending.resolve(makeSnapshot({ objects: [OBJ_B] }));
+    await req;
+
+    expect(ws.snapshot).toBe(otherSnap);
+    expect(ws.activeObjectDetail?.object.id).toBe("obj-a");
     expect(api.getObjectDetail).not.toHaveBeenCalled();
   });
 

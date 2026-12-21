@@ -3,6 +3,7 @@ import type {
   CreateObjectTypeInput,
   CreatePropertyDefInput,
   ObjectDetail,
+  WorkspaceSnapshot,
 } from "$lib/domain/types";
 import {
   BOARD_TYPE,
@@ -682,6 +683,136 @@ describe("object CRUD and archive flows", () => {
     api.deleteView.mockResolvedValue(undefined);
     await store.handleDeleteView("view-new");
     expect(store.collectionViews).toEqual([]);
+  });
+});
+
+describe("state mutation and refresh helpers", () => {
+  it("applySnapshotIfActiveSpace ignores stale snapshots and refreshSnapshotFromDb returns null without overwriting", async () => {
+    const snapA = makeSnapshot();
+    const otherSpace = makeSpace({ id: OTHER_SPACE_ID, name: "Other" });
+    const snapB = makeSnapshot({
+      spaces: [makeSpace(), otherSpace],
+      active_space_id: OTHER_SPACE_ID,
+    });
+    store.applySnapshot(snapA);
+
+    expect(store.applySnapshotIfActiveSpace(OTHER_SPACE_ID, snapB)).toBe(false);
+    expect(store.snapshot).toBe(snapA);
+    expect(store.applySnapshotIfActiveSpace(SPACE_ID, snapB)).toBe(true);
+    expect(store.snapshot).toBe(snapB);
+
+    const pending = deferred<WorkspaceSnapshot>();
+    store.applySnapshot(snapA);
+    api.loadWorkspaceSnapshot.mockReturnValue(pending.promise);
+    const load = store.refreshSnapshotFromDb(SPACE_ID);
+    store.applySnapshot(snapB);
+    pending.resolve(makeSnapshot({ objects: [] }));
+
+    expect(await load).toBeNull();
+    expect(store.snapshot).toBe(snapB);
+
+    const applied = makeSnapshot({ objects: [OBJ_B] });
+    const pending2 = deferred<WorkspaceSnapshot>();
+    api.loadWorkspaceSnapshot.mockReturnValue(pending2.promise);
+    store.applySnapshot(snapA);
+    const load2 = store.refreshSnapshotFromDb(SPACE_ID);
+    pending2.resolve(applied);
+    expect(await load2).toBe(applied);
+    expect(store.snapshot).toBe(applied);
+  });
+
+  it("replaceActiveDetail syncs titleDraft by default and preserves it when asked", () => {
+    const fresh = makeDetail({ ...OBJ_A, title: "Fresh" });
+    store.titleDraft = "Draft";
+
+    store.replaceActiveDetail(fresh);
+    expect(store.activeObjectDetail).toBe(fresh);
+    expect(store.titleDraft).toBe("Fresh");
+
+    store.titleDraft = "Draft Again";
+    const blocksOnly = makeDetail(fresh.object, {
+      blocks: [
+        {
+          id: "b1",
+          object_id: "obj-a",
+          parent_block_id: null,
+          position: 0,
+          block_type: "paragraph",
+          content_json: "[]",
+          props_json: "{}",
+        },
+      ],
+    });
+    store.replaceActiveDetail(blocksOnly, false);
+    expect(store.activeObjectDetail).toBe(blocksOnly);
+    expect(store.titleDraft).toBe("Draft Again");
+  });
+
+  it("exposes mutation helpers for error, disk conflict, and syncing flags", () => {
+    store.setError("boom");
+    expect(store.errorBanner).toBe("boom");
+    store.setError(null);
+    expect(store.errorBanner).toBeNull();
+
+    store.setDiskConflict({ objectId: "obj-a", kind: "modified", message: "m" });
+    store.clearDiskConflictFor("obj-b");
+    expect(store.diskConflict?.objectId).toBe("obj-a");
+    store.clearDiskConflictFor("obj-a");
+    expect(store.diskConflict).toBeNull();
+
+    store.setSyncingSpace(true);
+    expect(store.isSyncingSpace).toBe(true);
+    store.setSyncingSpace(false);
+    expect(store.isSyncingSpace).toBe(false);
+  });
+
+  it("refreshSelectedObjectDetail handles dirty guards for docs/boards and ignores stale detail", async () => {
+    store.snapshot = makeSnapshot();
+    store.selectedObjectId = "obj-a";
+    store.activeObjectDetail = makeDetailFor("obj-a");
+    store.viewMode = { kind: "object", objectId: "obj-a" };
+    const reloadBoard = vi.fn().mockResolvedValue(undefined);
+    const opts = {
+      isBlockDirty: vi.fn().mockReturnValue(false),
+      isBoardDirty: vi.fn().mockReturnValue(false),
+      reloadBoard,
+    };
+
+    expect(await store.refreshSelectedObjectDetail("obj-b", opts)).toBe("none");
+
+    const fresh = makeDetail({ ...OBJ_A, title: "Reloaded" });
+    api.getObjectDetail.mockResolvedValue(fresh);
+    expect(await store.refreshSelectedObjectDetail("obj-a", opts)).toBe("reloaded");
+    expect(store.activeObjectDetail).toBe(fresh);
+    expect(store.titleDraft).toBe("Reloaded");
+
+    opts.isBlockDirty.mockReturnValue(true);
+    expect(await store.refreshSelectedObjectDetail("obj-a", opts)).toBe("skipped");
+    expect(api.getObjectDetail).toHaveBeenCalledTimes(1);
+
+    store.titleDraft = "Keep";
+    const pending = deferred<ObjectDetail>();
+    api.getObjectDetail.mockReturnValue(pending.promise);
+    opts.isBlockDirty.mockReturnValue(false);
+    const req = store.refreshSelectedObjectDetail("obj-a", opts);
+    store.selectedObjectId = "obj-b";
+    pending.resolve(makeDetail({ ...OBJ_A, title: "Stale" }));
+    expect(await req).toBe("none");
+    expect(store.activeObjectDetail).toBe(fresh);
+    expect(store.titleDraft).toBe("Keep");
+
+    store.selectedObjectId = "obj-board";
+    store.activeObjectDetail = makeDetailFor("obj-board");
+    store.viewMode = { kind: "object", objectId: "obj-board" };
+    opts.isBoardDirty.mockReturnValue(true);
+    expect(await store.refreshSelectedObjectDetail("obj-board", opts)).toBe("skipped");
+    expect(reloadBoard).not.toHaveBeenCalled();
+    opts.isBoardDirty.mockReturnValue(false);
+    expect(await store.refreshSelectedObjectDetail("obj-board", opts)).toBe("reloaded");
+    expect(reloadBoard).toHaveBeenCalledTimes(1);
+
+    store.viewMode = { kind: "collection", typeId: null };
+    expect(await store.refreshSelectedObjectDetail("obj-board", opts)).toBe("none");
   });
 });
 

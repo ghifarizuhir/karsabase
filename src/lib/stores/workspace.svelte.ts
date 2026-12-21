@@ -72,6 +72,12 @@ export interface WorkspaceHooks {
   focusTitleInput?: () => Promise<void> | void;
 }
 
+export interface DetailRefreshOptions {
+  isBlockDirty?: () => boolean;
+  isBoardDirty?: () => boolean;
+  reloadBoard?: () => Promise<void> | void;
+}
+
 /**
  * Core workspace navigation + data store: snapshot, selection, tabs, history,
  * collection data, title editing, save status, and error/conflict banners.
@@ -151,7 +157,81 @@ export class WorkspaceStore {
   }
 
   showError(err: unknown) {
-    this.errorBanner = err instanceof Error ? err.message : String(err);
+    this.setError(err instanceof Error ? err.message : String(err));
+  }
+
+  setError(message: string | null) {
+    this.errorBanner = message;
+  }
+
+  setDiskConflict(conflict: DiskConflict | null) {
+    this.diskConflict = conflict;
+  }
+
+  clearDiskConflictFor(objectId: string) {
+    if (this.diskConflict?.objectId === objectId) {
+      this.diskConflict = null;
+    }
+  }
+
+  setSyncingSpace(syncing: boolean) {
+    this.isSyncingSpace = syncing;
+  }
+
+  applySnapshot(next: WorkspaceSnapshot) {
+    this.snapshot = next;
+  }
+
+  /** Applies a loaded snapshot only if the user is still on `spaceId`. */
+  applySnapshotIfActiveSpace(spaceId: string, next: WorkspaceSnapshot): boolean {
+    if (this.snapshot?.active_space_id !== spaceId) return false;
+    this.snapshot = next;
+    return true;
+  }
+
+  /**
+   * Loads and applies the snapshot for `spaceId`. Returns null when the active
+   * space changed while loading (stale response), leaving current state intact.
+   */
+  async refreshSnapshotFromDb(spaceId: string): Promise<WorkspaceSnapshot | null> {
+    const next = await loadWorkspaceSnapshot(spaceId);
+    return this.applySnapshotIfActiveSpace(spaceId, next) ? next : null;
+  }
+
+  /**
+   * Replaces the active object detail. By default also syncs `titleDraft` to the
+   * loaded title; pass `syncTitle = false` when only non-title fields changed.
+   */
+  replaceActiveDetail(detail: ObjectDetail, syncTitle = true) {
+    this.activeObjectDetail = detail;
+    if (syncTitle) {
+      this.titleDraft = detail.object.title;
+    }
+  }
+
+  /**
+   * Refreshes the selected object after an external DB/API change, respecting
+   * editor dirty guards. Boards reload through the hook; documents reload detail.
+   */
+  async refreshSelectedObjectDetail(
+    objectId: string,
+    options: DetailRefreshOptions = {}
+  ): Promise<"reloaded" | "skipped" | "none"> {
+    if (this.viewMode.kind !== "object" || this.selectedObjectId !== objectId) {
+      return "none";
+    }
+    if (this.isBoardObject) {
+      if (options.isBoardDirty?.()) return "skipped";
+      await options.reloadBoard?.();
+      return "reloaded";
+    }
+    if (options.isBlockDirty?.()) return "skipped";
+    const fresh = await getObjectDetail(objectId).catch(() => null);
+    if (fresh && this.selectedObjectId === objectId) {
+      this.replaceActiveDetail(fresh);
+      return "reloaded";
+    }
+    return "none";
   }
 
   beginSaving() {

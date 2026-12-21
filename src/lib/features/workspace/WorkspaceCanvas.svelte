@@ -142,7 +142,7 @@
         type="button"
         class="conflict-btn"
         aria-label="Dismiss notice"
-        onclick={() => (workspace.diskConflict = null)}
+        onclick={() => workspace.setDiskConflict(null)}
       >
         <Icon name="x" size={13} />
       </button>
@@ -153,7 +153,7 @@
 {#if workspace.errorBanner}
   <div class="error-banner">
     <span>{workspace.errorBanner}</span>
-    <button type="button" onclick={() => (workspace.errorBanner = null)}>
+    <button type="button" onclick={() => workspace.setError(null)}>
       <Icon name="x" size={14} />
     </button>
   </div>

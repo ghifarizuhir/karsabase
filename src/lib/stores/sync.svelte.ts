@@ -10,7 +10,6 @@ import {
 import { listenLocalApiDataChanged, listenPairingRequested } from "$lib/api/localApi";
 import { getObjectDetail } from "$lib/api/objects";
 import { getDbDataVersion } from "$lib/api/settings";
-import { loadWorkspaceSnapshot } from "$lib/api/spaces";
 import type { PendingPairingView } from "$lib/domain/types";
 import { pushToast } from "./toasts.svelte";
 import type { WorkspaceStore } from "./workspace.svelte";
@@ -102,22 +101,21 @@ export class SyncController {
     const ws = this.workspace;
     if (!ws.snapshot || !ws.isLinkedSpace || ws.isSyncingSpace) return;
     const spaceId = ws.snapshot.active_space_id;
-    ws.isSyncingSpace = true;
-    ws.errorBanner = null;
+    ws.setSyncingSpace(true);
+    ws.setError(null);
     try {
       if (!ws.diskConflict) {
         await this.hooks.flushPendingEdits?.();
       }
       const res = await syncLinkedSpace(spaceId);
-      const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      ws.snapshot = updatedSnap;
+      const updatedSnap = await ws.refreshSnapshotFromDb(spaceId);
+      if (!updatedSnap) return;
       if (ws.selectedObjectId && updatedSnap.objects.some((o) => o.id === ws.selectedObjectId)) {
         const fresh = await getObjectDetail(ws.selectedObjectId);
-        ws.activeObjectDetail = fresh;
-        ws.titleDraft = fresh.object.title;
-        ws.diskConflict = null;
+        ws.replaceActiveDetail(fresh);
+        ws.setDiskConflict(null);
       } else if (ws.selectedObjectId) {
-        ws.diskConflict = null;
+        ws.setDiskConflict(null);
         await ws.selectObject(updatedSnap.objects[0]?.id ?? null, false);
       }
       const changes = res.added + res.updated + res.removed;
@@ -129,7 +127,7 @@ export class SyncController {
     } catch (err) {
       ws.showError(err);
     } finally {
-      ws.isSyncingSpace = false;
+      ws.setSyncingSpace(false);
     }
   }
 
@@ -137,15 +135,14 @@ export class SyncController {
     const ws = this.workspace;
     if (!ws.diskConflict) return;
     const targetId = ws.diskConflict.objectId;
-    ws.errorBanner = null;
+    ws.setError(null);
     try {
       this.hooks.discardBlockPending?.();
       const fresh = await reloadObjectFromDisk(targetId);
       if (ws.selectedObjectId === targetId) {
-        ws.activeObjectDetail = fresh;
-        ws.titleDraft = fresh.object.title;
+        ws.replaceActiveDetail(fresh);
       }
-      ws.diskConflict = null;
+      ws.setDiskConflict(null);
       pushToast("Reloaded latest file from disk", { tone: "success", durationMs: 2600 });
     } catch (err) {
       ws.showError(err);
@@ -159,13 +156,12 @@ export class SyncController {
       this.queuedWatcherSync = true;
       return;
     }
-    ws.isSyncingSpace = true;
+    ws.setSyncingSpace(true);
     try {
       const openId = ws.viewMode.kind === "object" ? ws.selectedObjectId : null;
       const res = await syncLinkedSpace(spaceId, openId);
-      const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (ws.snapshot?.active_space_id !== spaceId) return;
-      ws.snapshot = updatedSnap;
+      const updatedSnap = await ws.refreshSnapshotFromDb(spaceId);
+      if (!updatedSnap) return;
 
       if (openId) {
         const disk = await checkObjectDiskStatus(openId).catch(() => null);
@@ -175,36 +171,34 @@ export class SyncController {
             if (!isEditorDirty && !ws.diskConflict) {
               const fresh = await reloadObjectFromDisk(openId);
               if (ws.selectedObjectId === openId) {
-                ws.activeObjectDetail = fresh;
-                ws.titleDraft = fresh.object.title;
+                ws.replaceActiveDetail(fresh);
               }
               pushToast(`Updated "${fresh.object.title || "Untitled"}" from disk`, {
                 durationMs: 2600,
               });
             } else {
-              ws.diskConflict = {
+              ws.setDiskConflict({
                 objectId: openId,
                 kind: isEditorDirty ? "conflict" : "modified",
                 message: isEditorDirty
                   ? "This file changed on disk while you have unsaved edits."
                   : "This file changed on disk outside karsabase.",
                 pendingBlocks: ws.diskConflict?.pendingBlocks,
-              };
+              });
             }
           } else if (disk.status === "missing") {
             if (isEditorDirty || ws.diskConflict) {
-              ws.diskConflict = {
+              ws.setDiskConflict({
                 objectId: openId,
                 kind: "modified",
                 message: "This file was removed or moved on disk.",
                 pendingBlocks: ws.diskConflict?.pendingBlocks,
-              };
+              });
             } else {
               await syncLinkedSpace(spaceId, null);
-              const cleanSnap = await loadWorkspaceSnapshot(spaceId);
-              if (ws.snapshot?.active_space_id === spaceId) {
-                ws.snapshot = cleanSnap;
-                ws.diskConflict = null;
+              const cleanSnap = await ws.refreshSnapshotFromDb(spaceId);
+              if (cleanSnap) {
+                ws.setDiskConflict(null);
                 await ws.selectObject(cleanSnap.objects[0]?.id ?? null, false);
                 pushToast("Open file was removed on disk", { durationMs: 3000 });
               }
@@ -224,7 +218,7 @@ export class SyncController {
     } catch {
       // avoid spamming modal errors for transient background watcher ticks
     } finally {
-      ws.isSyncingSpace = false;
+      ws.setSyncingSpace(false);
       if (this.queuedWatcherSync) {
         this.queuedWatcherSync = false;
         void this.handleExternalVaultChange(spaceId);
@@ -237,7 +231,7 @@ export class SyncController {
     if (!ws.diskConflict?.pendingBlocks) return;
     const targetId = ws.diskConflict.objectId;
     const blocksToWrite = ws.diskConflict.pendingBlocks;
-    ws.errorBanner = null;
+    ws.setError(null);
     ws.beginSaving();
     let ok = false;
     try {
@@ -247,10 +241,11 @@ export class SyncController {
         force_overwrite: true,
       });
       ok = true;
-      if (ws.activeObjectDetail?.object.id === targetId) {
-        ws.activeObjectDetail = { ...ws.activeObjectDetail, blocks: saved };
+      const detail = ws.activeObjectDetail;
+      if (detail?.object.id === targetId) {
+        ws.replaceActiveDetail({ ...detail, blocks: saved }, false);
       }
-      ws.diskConflict = null;
+      ws.setDiskConflict(null);
       pushToast("Overwrote file on disk with your version", { tone: "success", durationMs: 2600 });
     } catch (err) {
       ws.showError(err);
@@ -263,25 +258,9 @@ export class SyncController {
     const ws = this.workspace;
     if (!ws.snapshot || ws.snapshot.active_space_id !== spaceId) return;
     try {
-      const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (ws.snapshot?.active_space_id !== spaceId) return;
-      ws.snapshot = updatedSnap;
-      if (ws.viewMode.kind === "object" && ws.selectedObjectId === objectId) {
-        if (ws.isBoardObject) {
-          if (!this.hooks.isBoardDirty?.()) {
-            await this.hooks.reloadBoard?.();
-          }
-        } else {
-          const isEditorDirty = Boolean(this.hooks.isBlockDirty?.());
-          if (!isEditorDirty) {
-            const fresh = await getObjectDetail(objectId).catch(() => null);
-            if (fresh && ws.selectedObjectId === objectId) {
-              ws.activeObjectDetail = fresh;
-              ws.titleDraft = fresh.object.title;
-            }
-          }
-        }
-      }
+      const updatedSnap = await ws.refreshSnapshotFromDb(spaceId);
+      if (!updatedSnap) return;
+      await ws.refreshSelectedObjectDetail(objectId, this.hooks);
     } catch {
       // Ignore transient refresh errors while editing.
     }
@@ -313,21 +292,10 @@ export class SyncController {
       this.lastDbDataVersion = next;
       const spaceId = ws.snapshot?.active_space_id;
       if (!spaceId) return;
-      const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (ws.snapshot?.active_space_id !== spaceId) return;
-      ws.snapshot = updatedSnap;
+      const updatedSnap = await ws.refreshSnapshotFromDb(spaceId);
+      if (!updatedSnap) return;
       if (ws.viewMode.kind === "object" && ws.selectedObjectId) {
-        if (ws.isBoardObject) {
-          if (!this.hooks.isBoardDirty?.()) {
-            await this.hooks.reloadBoard?.();
-          }
-        } else if (!this.hooks.isBlockDirty?.()) {
-          const fresh = await getObjectDetail(ws.selectedObjectId).catch(() => null);
-          if (fresh && ws.selectedObjectId === fresh.object.id) {
-            ws.activeObjectDetail = fresh;
-            ws.titleDraft = fresh.object.title;
-          }
-        }
+        await ws.refreshSelectedObjectDetail(ws.selectedObjectId, this.hooks);
       }
     } catch {
       // Ignore transient polling errors.
