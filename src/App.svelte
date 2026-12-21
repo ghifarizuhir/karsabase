@@ -19,7 +19,6 @@
   import { initSettings } from "$lib/settings.svelte";
   import {
     archiveObject,
-    attachFile,
     checkForUpdate,
     checkObjectDiskStatus,
     collectAncestorFolderPaths,
@@ -39,7 +38,6 @@
     getObjectDetail,
     importMarkdownObject,
     importSpaceFromFolder,
-    isImageFileName,
     listArchivedObjects,
     listObjectsWithProperties,
     listViews,
@@ -194,8 +192,6 @@
       items: Array<{ attachmentId: string; alt: string; fileName: string }>
     ) => void;
   } | null>(null);
-  let editorFileDropActive = $state(false);
-  let unlistenDragDrop: (() => void) | null = null;
   let editorScrollEl = $state<HTMLElement | null>(null);
   let pageHeadings = $state<HeadingOutlineItem[]>([]);
   let activeHeadingId = $state<string | null>(null);
@@ -1026,79 +1022,6 @@
       unlistenLocalApiData = unlisten;
     });
     startDbVersionPolling();
-    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
-      void import("@tauri-apps/api/webview")
-        .then(({ getCurrentWebview }) =>
-          getCurrentWebview().onDragDropEvent(async (event) => {
-            const payload = event.payload;
-            const canDropOnDoc =
-              viewMode.kind === "object" &&
-              Boolean(activeObjectDetail) &&
-              !isBoardObject &&
-              !showSettingsModal;
-            if (!canDropOnDoc) {
-              editorFileDropActive = false;
-              return;
-            }
-            if (payload.type === "enter" || payload.type === "over") {
-              editorFileDropActive =
-                payload.type === "over"
-                  ? editorFileDropActive
-                  : payload.paths.some(isImageFileName);
-              return;
-            }
-            if (payload.type === "leave") {
-              editorFileDropActive = false;
-              return;
-            }
-            if (payload.type === "drop") {
-              editorFileDropActive = false;
-              const objId = activeObjectDetail?.object.id;
-              if (!objId || payload.paths.length === 0) return;
-              const imagePaths = payload.paths.filter(isImageFileName);
-              if (imagePaths.length === 0) {
-                pushToast("Only PNG, JPG, GIF, and WebP images can be embedded inline.", {
-                  durationMs: 3000,
-                });
-                return;
-              }
-              const inserted: Array<{
-                attachmentId: string;
-                alt: string;
-                fileName: string;
-              }> = [];
-              for (const filePath of imagePaths) {
-                try {
-                  const rec = await attachFile(objId, filePath);
-                  inserted.push({
-                    attachmentId: rec.id,
-                    alt: rec.file_name.replace(/\.[^.]+$/, ""),
-                    fileName: rec.file_name,
-                  });
-                } catch (err) {
-                  pushToast(
-                    err instanceof Error ? err.message : String(err),
-                    { tone: "danger", durationMs: 4000 }
-                  );
-                }
-              }
-              if (inserted.length > 0) {
-                blockEditorRef?.insertImageBlocks?.(inserted);
-                pushToast(
-                  inserted.length === 1
-                    ? "Embedded image into page"
-                    : `Embedded ${inserted.length} images into page`,
-                  { tone: "success", durationMs: 2200 }
-                );
-              }
-            }
-          })
-        )
-        .then((fn) => {
-          unlistenDragDrop = fn;
-        })
-        .catch(() => {});
-    }
   });
 
   let lastDbDataVersion: number | null = null;
@@ -1195,8 +1118,6 @@
     unlistenPairingReq = null;
     unlistenLocalApiData?.();
     unlistenLocalApiData = null;
-    unlistenDragDrop?.();
-    unlistenDragDrop = null;
     if (dbVersionPollTimer) {
       clearInterval(dbVersionPollTimer);
       dbVersionPollTimer = null;
@@ -2151,7 +2072,6 @@
               objectId={activeObjectDetail.object.id}
               initialBlocks={activeObjectDetail.blocks}
               allObjects={snapshot?.objects ?? []}
-              fileDropActive={editorFileDropActive}
               onSaveBlocks={handleSaveBlocks}
               onNavigateObject={(oid) => selectObject(oid)}
               onHeadingsChange={handleHeadingsChange}

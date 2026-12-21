@@ -18,6 +18,7 @@
     attachFile,
     attachImageBytes,
     hasInlineMarkdown,
+    isImageFileName,
     parseBlockProps,
     parseBlockSpans,
     parseInlineMarkdown,
@@ -185,6 +186,66 @@
   let autoScrollRaf: number | null = null;
   let dragScrollEl: HTMLElement | null = null;
   let editorEl: HTMLElement | null = null;
+  let dragDepth = 0;
+  let localFileDropActive = $state(false);
+  let isFileDropShowing = $derived(fileDropActive || localFileDropActive);
+
+  function hasDraggedFiles(e: DragEvent): boolean {
+    const dt = e.dataTransfer;
+    if (!dt) return false;
+    return Array.from(dt.types ?? []).includes("Files");
+  }
+
+  function handleFileDragEnter(e: DragEvent) {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepth += 1;
+    localFileDropActive = true;
+  }
+
+  function handleFileDragOver(e: DragEvent) {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = "copy";
+    }
+    localFileDropActive = true;
+  }
+
+  function handleFileDragLeave(e: DragEvent) {
+    if (!hasDraggedFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) {
+      localFileDropActive = false;
+    }
+  }
+
+  async function handleFileDrop(e: DragEvent) {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    localFileDropActive = false;
+    const files = Array.from(e.dataTransfer?.files ?? []).filter(
+      (f) => f.type.startsWith("image/") || isImageFileName(f.name)
+    );
+    if (files.length === 0) return;
+    const inserted: Array<{ attachmentId: string; alt: string; fileName: string }> = [];
+    for (const file of files) {
+      const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+      const fileName =
+        file.name && isImageFileName(file.name)
+          ? file.name
+          : `dropped-image-${Date.now()}.${ext}`;
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const rec = await attachImageBytes(objectId, fileName, buf);
+      inserted.push({
+        attachmentId: rec.id,
+        alt: rec.file_name.replace(/\.[^.]+$/, ""),
+        fileName: rec.file_name,
+      });
+    }
+    insertImageBlocks(inserted);
+  }
   let suppressNextClickId: string | null = null;
   let focusedBlockId = $state<string | null>(null);
   let focusedCellKey = $state<string | null>(null);
@@ -1212,10 +1273,14 @@
   bind:this={editorEl}
   class="block-editor"
   class:is-reordering={pointerDrag?.active}
-  class:is-file-drop={fileDropActive}
+  class:is-file-drop={isFileDropShowing}
   onpaste={(e) => void handleEditorPaste(e)}
+  ondragenter={handleFileDragEnter}
+  ondragover={handleFileDragOver}
+  ondragleave={handleFileDragLeave}
+  ondrop={(e) => void handleFileDrop(e)}
 >
-  {#if fileDropActive}
+  {#if isFileDropShowing}
     <div class="file-drop-overlay" aria-hidden="true">
       <span>Drop image to embed in this page</span>
     </div>
@@ -1667,13 +1732,13 @@
   }
 
   .file-drop-overlay {
-    position: fixed;
-    inset: 44px 16px 16px 16px;
+    position: absolute;
+    inset: -8px -12px;
     z-index: 90;
     pointer-events: none;
     border: 2px dashed var(--accent-blue, #3b82f6);
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--bg-frame) 72%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--bg-frame) 78%, transparent);
     backdrop-filter: blur(4px);
     display: flex;
     align-items: center;
