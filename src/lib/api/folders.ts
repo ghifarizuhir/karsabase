@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { FolderImportFile, FolderPathInput, ImportSpaceFromFolderInput, ImportSpaceFromFolderResult, PreparedFolderImport, RenameFolderInput } from "../domain/types";
 import { isSupportedImportName } from "../domain/folders";
-import { previewCreateFolder, previewDeleteFolder, previewImportSpaceFromFolder, previewRenameFolder } from "../preview/folders";
 import { isTauriRuntime } from "./client";
+
+const loadFolders = () => import("../preview/folders");
 
 const IGNORED_IMPORT_DIRS = new Set([
   "node_modules",
@@ -73,21 +74,21 @@ export async function importSpaceFromFolder(
       skipped_count: res.skipped_count + preSkippedCount,
     };
   }
-  return await previewImportSpaceFromFolder(input, preSkippedCount);
+  return await (await loadFolders()).previewImportSpaceFromFolder(input, preSkippedCount);
 }
 
 export async function createFolder(input: FolderPathInput): Promise<string> {
   if (isTauriRuntime()) {
     return await invoke<string>("create_folder_cmd", { input });
   }
-  return await previewCreateFolder(input);
+  return await (await loadFolders()).previewCreateFolder(input);
 }
 
 export async function renameFolder(input: RenameFolderInput): Promise<string> {
   if (isTauriRuntime()) {
     return await invoke<string>("rename_folder_cmd", { input });
   }
-  return await previewRenameFolder(input);
+  return await (await loadFolders()).previewRenameFolder(input);
 }
 
 export async function deleteFolder(input: FolderPathInput): Promise<void> {
@@ -95,5 +96,5 @@ export async function deleteFolder(input: FolderPathInput): Promise<void> {
     await invoke<void>("delete_folder_cmd", { input });
     return;
   }
-  return await previewDeleteFolder(input);
+  return await (await loadFolders()).previewDeleteFolder(input);
 }

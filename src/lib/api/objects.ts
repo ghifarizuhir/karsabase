@@ -1,14 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { BacklinkItem, CreateObjectInput, CreateObjectTypeInput, CreatePropertyDefInput, ImportMarkdownInput, ObjectDetail, ObjectSummary, ObjectType, ObjectWithProperties, PropertyDef, PropertyValue, SearchResult, SetPropertyValueInput, UpdateObjectInput } from "../domain/types";
-import { previewExportObjectMarkdown, previewImportMarkdownObject } from "../preview/markdown";
-import { previewArchiveObject, previewCreateObject, previewCreateObjectType, previewCreatePropertyDef, previewDeleteObject, previewGetObjectBacklinks, previewGetObjectDetail, previewListObjectsWithProperties, previewSearchObjects, previewSetPropertyValue, previewUpdateObject } from "../preview/objects";
 import { isTauriRuntime } from "./client";
+
+const loadMarkdown = () => import("../preview/markdown");
+const loadObjects = () => import("../preview/objects");
 
 export async function getObjectDetail(objectId: string): Promise<ObjectDetail> {
   if (isTauriRuntime()) {
     return await invoke<ObjectDetail>("get_object_detail_cmd", { objectId });
   }
-  return await previewGetObjectDetail(objectId);
+  return await (await loadObjects()).previewGetObjectDetail(objectId);
 }
 
 export async function createObject(
@@ -17,7 +18,7 @@ export async function createObject(
   if (isTauriRuntime()) {
     return await invoke<ObjectDetail>("create_object_cmd", { input });
   }
-  return await previewCreateObject(input);
+  return await (await loadObjects()).previewCreateObject(input);
 }
 
 export async function updateObject(
@@ -26,7 +27,7 @@ export async function updateObject(
   if (isTauriRuntime()) {
     return await invoke<ObjectSummary>("update_object_cmd", { input });
   }
-  return await previewUpdateObject(input);
+  return await (await loadObjects()).previewUpdateObject(input);
 }
 
 export async function archiveObject(
@@ -39,14 +40,14 @@ export async function archiveObject(
       archived,
     });
   }
-  return await previewArchiveObject(objectId, archived);
+  return await (await loadObjects()).previewArchiveObject(objectId, archived);
 }
 
 export async function deleteObject(objectId: string): Promise<void> {
   if (isTauriRuntime()) {
     return await invoke<void>("delete_object_cmd", { objectId });
   }
-  return await previewDeleteObject(objectId);
+  return await (await loadObjects()).previewDeleteObject(objectId);
 }
 
 export async function setPropertyValue(
@@ -55,7 +56,7 @@ export async function setPropertyValue(
   if (isTauriRuntime()) {
     return await invoke<PropertyValue>("set_property_value_cmd", { input });
   }
-  return await previewSetPropertyValue(input);
+  return await (await loadObjects()).previewSetPropertyValue(input);
 }
 
 export async function createObjectType(
@@ -64,7 +65,7 @@ export async function createObjectType(
   if (isTauriRuntime()) {
     return await invoke<ObjectType>("create_object_type_cmd", { input });
   }
-  return await previewCreateObjectType(input);
+  return await (await loadObjects()).previewCreateObjectType(input);
 }
 
 export async function createPropertyDef(
@@ -73,7 +74,7 @@ export async function createPropertyDef(
   if (isTauriRuntime()) {
     return await invoke<PropertyDef>("create_property_def_cmd", { input });
   }
-  return await previewCreatePropertyDef(input);
+  return await (await loadObjects()).previewCreatePropertyDef(input);
 }
 
 export async function getObjectBacklinks(
@@ -84,7 +85,7 @@ export async function getObjectBacklinks(
       objectId,
     });
   }
-  return await previewGetObjectBacklinks(objectId);
+  return await (await loadObjects()).previewGetObjectBacklinks(objectId);
 }
 
 export async function searchObjects(
@@ -99,7 +100,7 @@ export async function searchObjects(
       limit,
     });
   }
-  return await previewSearchObjects(spaceId, query, limit);
+  return await (await loadObjects()).previewSearchObjects(spaceId, query, limit);
 }
 
 export async function listObjectsWithProperties(
@@ -115,14 +116,14 @@ export async function listObjectsWithProperties(
       }
     );
   }
-  return await previewListObjectsWithProperties(spaceId, typeId);
+  return await (await loadObjects()).previewListObjectsWithProperties(spaceId, typeId);
 }
 
 export async function exportObjectMarkdown(objectId: string): Promise<string> {
   if (isTauriRuntime()) {
     return await invoke<string>("export_object_markdown_cmd", { objectId });
   }
-  return await previewExportObjectMarkdown(objectId);
+  return await (await loadMarkdown()).previewExportObjectMarkdown(objectId);
 }
 
 export async function importMarkdownObject(
@@ -131,5 +132,5 @@ export async function importMarkdownObject(
   if (isTauriRuntime()) {
     return await invoke<ObjectDetail>("import_markdown_object_cmd", { input });
   }
-  return await previewImportMarkdownObject(input);
+  return await (await loadMarkdown()).previewImportMarkdownObject(input);
 }

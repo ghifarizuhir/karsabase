@@ -1,13 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { BoardData } from "../domain/types";
-import { previewGetBoard, previewSaveBoard } from "../preview/boards";
 import { isTauriRuntime } from "./client";
+
+const loadBoards = () => import("../preview/boards");
 
 export async function getBoard(objectId: string): Promise<BoardData> {
   if (isTauriRuntime()) {
     return await invoke<BoardData>("get_board_cmd", { objectId });
   }
-  return await previewGetBoard(objectId);
+  return await (await loadBoards()).previewGetBoard(objectId);
 }
 
 export async function saveBoard(
@@ -24,5 +25,5 @@ export async function saveBoard(
       },
     });
   }
-  return await previewSaveBoard(objectId, docJson, schemaVersion);
+  return await (await loadBoards()).previewSaveBoard(objectId, docJson, schemaVersion);
 }

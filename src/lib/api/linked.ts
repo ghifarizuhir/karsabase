@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { LinkedSyncResult, ObjectDetail, ObjectDiskStatus, OpenLinkedFolderInput, Space, VaultFsChangedPayload } from "../domain/types";
-import { previewCheckObjectDiskStatus, previewOpenLinkedFolderSpace, previewReloadObjectFromDisk, previewSyncLinkedSpace } from "../preview/linked";
 import { isTauriRuntime } from "./client";
+
+const loadLinked = () => import("../preview/linked");
 
 export async function pickNativeFolder(): Promise<string | null> {
   if (!isTauriRuntime()) {
@@ -22,7 +23,7 @@ export async function openLinkedFolderSpace(
   if (isTauriRuntime()) {
     return await invoke<LinkedSyncResult>("open_linked_folder_space_cmd", { input });
   }
-  return await previewOpenLinkedFolderSpace(input);
+  return await (await loadLinked()).previewOpenLinkedFolderSpace(input);
 }
 
 export async function syncLinkedSpace(
@@ -35,7 +36,7 @@ export async function syncLinkedSpace(
       preserveObjectId: preserveObjectId ?? null,
     });
   }
-  return await previewSyncLinkedSpace(spaceId, preserveObjectId);
+  return await (await loadLinked()).previewSyncLinkedSpace(spaceId, preserveObjectId);
 }
 
 export async function watchLinkedSpace(spaceId: string): Promise<boolean> {
@@ -65,12 +66,12 @@ export async function checkObjectDiskStatus(objectId: string): Promise<ObjectDis
   if (isTauriRuntime()) {
     return await invoke<ObjectDiskStatus>("check_object_disk_status_cmd", { objectId });
   }
-  return await previewCheckObjectDiskStatus(objectId);
+  return await (await loadLinked()).previewCheckObjectDiskStatus(objectId);
 }
 
 export async function reloadObjectFromDisk(objectId: string): Promise<ObjectDetail> {
   if (isTauriRuntime()) {
     return await invoke<ObjectDetail>("reload_object_from_disk_cmd", { objectId });
   }
-  return await previewReloadObjectFromDisk(objectId);
+  return await (await loadLinked()).previewReloadObjectFromDisk(objectId);
 }

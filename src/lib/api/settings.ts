@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import { previewGetSetting, previewSetSetting } from "../preview/settings";
 import { isTauriRuntime } from "./client";
+
+const loadSettings = () => import("../preview/settings");
 
 export async function getSetting(key: string): Promise<string | null> {
   if (isTauriRuntime()) {
     return await invoke<string | null>("get_setting_cmd", { key });
   }
-  return await previewGetSetting(key);
+  return await (await loadSettings()).previewGetSetting(key);
 }
 
 export async function setSetting(key: string, valueJson: string): Promise<void> {
@@ -14,7 +15,7 @@ export async function setSetting(key: string, valueJson: string): Promise<void> 
     await invoke("set_setting_cmd", { key, valueJson });
     return;
   }
-  return await previewSetSetting(key, valueJson);
+  return await (await loadSettings()).previewSetSetting(key, valueJson);
 }
 
 export async function getDbDataVersion(): Promise<number | null> {

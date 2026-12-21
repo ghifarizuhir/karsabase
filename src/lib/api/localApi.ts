@@ -1,13 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ApiKeyRecord, ApprovePairingInput, LocalApiDataChangedPayload, LocalApiStatus, PendingPairingView } from "../domain/types";
-import { previewApprovePairing, previewGetLocalApiStatus, previewSetLocalApiEnabled } from "../preview/localApi";
 import { isTauriRuntime } from "./client";
+
+const loadLocalApi = () => import("../preview/localApi");
 
 export async function getLocalApiStatus(): Promise<LocalApiStatus> {
   if (isTauriRuntime()) {
     return await invoke<LocalApiStatus>("get_local_api_status_cmd");
   }
-  return await previewGetLocalApiStatus();
+  return await (await loadLocalApi()).previewGetLocalApiStatus();
 }
 
 export async function setLocalApiEnabled(
@@ -20,7 +21,7 @@ export async function setLocalApiEnabled(
       port: port ?? null,
     });
   }
-  return await previewSetLocalApiEnabled(enabled, port);
+  return await (await loadLocalApi()).previewSetLocalApiEnabled(enabled, port);
 }
 
 export async function approvePairing(
@@ -29,7 +30,7 @@ export async function approvePairing(
   if (isTauriRuntime()) {
     return await invoke<ApiKeyRecord>("approve_pairing_cmd", { input });
   }
-  return await previewApprovePairing(input);
+  return await (await loadLocalApi()).previewApprovePairing(input);
 }
 
 export async function rejectPairing(requestId: string): Promise<void> {

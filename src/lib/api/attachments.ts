@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AttachmentRecord } from "../domain/types";
-import { previewListAttachments } from "../preview/attachments";
 import { isTauriRuntime } from "./client";
+
+const loadAttachments = () => import("../preview/attachments");
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -13,7 +14,7 @@ export async function listAttachments(objectId: string): Promise<AttachmentRecor
   if (isTauriRuntime()) {
     return await invoke<AttachmentRecord[]>("list_attachments_cmd", { objectId });
   }
-  return await previewListAttachments(objectId);
+  return await (await loadAttachments()).previewListAttachments(objectId);
 }
 
 export async function pickNativeAttachmentFile(): Promise<string | null> {

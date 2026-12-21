@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AuditLogEntry, AuditLogFilter } from "../domain/types";
-import { previewExportAuditLog, previewListAuditLog } from "../preview/audit";
 import { isTauriRuntime } from "./client";
+
+const loadAudit = () => import("../preview/audit");
 
 export async function listAuditLog(
   filter: AuditLogFilter = {}
@@ -15,7 +16,7 @@ export async function listAuditLog(
       resultFilter: filter.result ?? null,
     });
   }
-  return await previewListAuditLog(filter);
+  return await (await loadAudit()).previewListAuditLog(filter);
 }
 
 export async function exportAuditLog(
@@ -29,7 +30,7 @@ export async function exportAuditLog(
       resultFilter: filter.result ?? null,
     });
   }
-  return await previewExportAuditLog(format, filter);
+  return await (await loadAudit()).previewExportAuditLog(format, filter);
 }
 
 export async function clearAuditLog(): Promise<void> {
