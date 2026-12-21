@@ -444,7 +444,11 @@
       store.loadError = err instanceof Error ? err.message : String(err);
     } finally {
       loaded = true;
-      surface?.focus({ preventScroll: true });
+      const active = document.activeElement;
+      const editingField =
+        active instanceof HTMLElement &&
+        (active.matches("input, textarea, select") || active.isContentEditable);
+      if (!editingField) surface?.focus({ preventScroll: true });
     }
   }
 

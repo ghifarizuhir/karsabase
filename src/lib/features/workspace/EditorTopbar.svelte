@@ -13,7 +13,6 @@
     isLinkedSpace: boolean;
     confirmDelete: boolean;
     titleDraft: string;
-    titleInputEl?: HTMLInputElement | null;
     showObjectActions: boolean;
     onOpenCollection: () => void;
     onToggleInspector: () => void;
@@ -37,7 +36,6 @@
     isLinkedSpace,
     confirmDelete,
     titleDraft,
-    titleInputEl = $bindable<HTMLInputElement | null>(null),
     showObjectActions,
     onOpenCollection,
     onToggleInspector,
@@ -50,6 +48,12 @@
     onArchiveCurrent,
     onDeleteCurrent,
   }: Props = $props();
+
+  let titleInputEl = $state<HTMLInputElement | null>(null);
+
+  export function focusTitle() {
+    titleInputEl?.focus();
+  }
 </script>
 
   <header class="topbar" class:is-board={isBoard}>

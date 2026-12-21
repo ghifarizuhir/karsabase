@@ -6,6 +6,10 @@
   import InspectorPanel from "$lib/features/inspector/InspectorPanel.svelte";
   import WorkspaceCanvas from "$lib/features/workspace/WorkspaceCanvas.svelte";
   import { buildTitleBarTabs } from "$lib/features/workspace/titleBarTabs";
+  import type {
+    EditorTopbarApi,
+    WorkspaceCanvasApi,
+  } from "$lib/features/workspace/workspaceCanvasApi";
   import type { SettingsTab } from "$lib/features/settings/settingsTabs";
   import { initSettings } from "$lib/settings.svelte";
   import { pushToast, disposeToasts } from "$lib/stores/toasts.svelte";
@@ -21,7 +25,11 @@
     closeMenus: () => closeMenus(),
     focusTitleInput: async () => {
       await tick();
-      titleInputEl?.focus();
+      if (workspace.isBoardObject) {
+        topbarRef?.focusTitle();
+      } else {
+        canvasRef?.focusTitle();
+      }
     },
   });
 
@@ -39,14 +47,8 @@
   let settingsInitialTab = $state<SettingsTab>("space");
   let incomingPairing = $state<PendingPairingView | null>(null);
 
-  let titleInputEl = $state<HTMLInputElement | null>(null);
-  let canvasRef = $state<{
-    flushEditors: () => Promise<void>;
-    isBlockDirty: () => boolean;
-    discardBlockPending: () => void;
-    isBoardDirty: () => boolean;
-    reloadBoard: () => Promise<void>;
-  } | null>(null);
+  let canvasRef = $state<WorkspaceCanvasApi | null>(null);
+  let topbarRef = $state<EditorTopbarApi | null>(null);
 
   let confirmDelete = $state(false);
 
@@ -285,6 +287,7 @@
   <main class="workspace">
     {#if workspace.saveStatus !== "idle" || (workspace.viewMode.kind === "object" && workspace.selectedObject)}
       <EditorTopbar
+        bind:this={topbarRef}
         isBoard={Boolean(workspace.activeObjectDetail && workspace.isBoardObject)}
         selectedObject={workspace.selectedObject}
         selectedType={workspace.selectedType}
@@ -294,7 +297,6 @@
         isLinkedSpace={workspace.isLinkedSpace}
         {confirmDelete}
         titleDraft={workspace.titleDraft}
-        bind:titleInputEl
         showObjectActions={workspace.viewMode.kind === "object" && Boolean(workspace.selectedObject)}
         onOpenCollection={() => workspace.openCollection(workspace.selectedType?.id ?? null)}
         onToggleInspector={() => (showInspector = !showInspector)}
@@ -316,7 +318,6 @@
       bind:this={canvasRef}
       {workspace}
       {sync}
-      bind:titleInputEl
       onOpenInspector={() => (showInspector = true)}
     />
   </main>

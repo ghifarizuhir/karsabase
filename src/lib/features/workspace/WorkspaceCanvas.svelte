@@ -14,16 +14,10 @@
   interface Props {
     workspace: WorkspaceStore;
     sync: SyncController;
-    titleInputEl?: HTMLInputElement | null;
     onOpenInspector: () => void;
   }
 
-  let {
-    workspace,
-    sync,
-    titleInputEl = $bindable<HTMLInputElement | null>(null),
-    onOpenInspector,
-  }: Props = $props();
+  let { workspace, sync, onOpenInspector }: Props = $props();
 
   interface BlockEditorApi {
     flush: () => Promise<void>;
@@ -41,6 +35,7 @@
 
   let blockEditorRef = $state<BlockEditorApi | null>(null);
   let boardViewRef = $state<BoardViewApi | null>(null);
+  let titleInputEl = $state<HTMLInputElement | null>(null);
   let editorScrollEl = $state<HTMLElement | null>(null);
   let pageHeadings = $state<HeadingOutlineItem[]>([]);
   let activeHeadingId = $state<string | null>(null);
@@ -125,6 +120,10 @@
 
   export async function reloadBoard() {
     await boardViewRef?.reload?.();
+  }
+
+  export function focusTitle() {
+    titleInputEl?.focus();
   }
 </script>
 
