@@ -38,7 +38,7 @@ curl -s -X POST http://127.0.0.1:31019/v1/pair/request \
   -d '{"app_name":"My Agent"}'
 # -> 201 {"request_id":"...","expires_at":...,"message":"..."}
 
-# 2. User approve request di karsabase Settings -> Local API dan kirim 6-digit code
+# 2. User approve request di karsabase Settings -> AI & Integrations dan kirim 6-digit code
 
 # 3. Agent menukar request_id + code menjadi API key
 curl -s -X POST http://127.0.0.1:31019/v1/pair/exchange \
