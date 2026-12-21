@@ -111,9 +111,7 @@
 
   let tokens = $derived(highlightCode(text, "mermaid"));
   let lineCount = $derived(Math.max(1, text.split("\n").length));
-  let effectiveLineNumbers = $derived(
-    appSettings.codeLineNumbers && !appSettings.codeWrap
-  );
+  let effectiveLineNumbers = true;
 
   let fitScale = $derived.by(() => {
     if (!rendered || rendered.width <= 0 || rendered.height <= 0) return 1;
@@ -548,13 +546,13 @@
   out:fade={{ duration: 110 }}
 >
   <div
-    class={`mmd-modal theme-${appSettings.codeTheme}`}
+    class="mmd-modal"
     class:is-resizing={isResizing}
     role="dialog"
     aria-modal="true"
     aria-label="Mermaid diagram editor"
     tabindex="-1"
-    style={`--cb-font-size: ${appSettings.codeFontSize}px; --mmd-canvas-bg: ${canvasBg};`}
+    style={`--cb-font-size: 13px; --mmd-canvas-bg: ${canvasBg};`}
     onclick={(e) => e.stopPropagation()}
     in:fly={{ y: 8, duration: 170, easing: cubicOut }}
     out:fly={{ y: 6, opacity: 0, duration: 120, easing: cubicOut }}
@@ -826,8 +824,8 @@
               </div>
             {/if}
 
-            <div class="code-scroll" class:wrap={appSettings.codeWrap}>
-              <div class="code-grid" class:wrap={appSettings.codeWrap}>
+            <div class="code-scroll">
+              <div class="code-grid">
                 <pre
                   class="code-layer code-highlight"
                   aria-hidden="true"
@@ -1002,32 +1000,18 @@
   }
 
   .mmd-modal {
-    /* Default: Tokyo Night */
     position: relative;
-    --cb-bg: #141620;
-    --cb-header: #1a1d2a;
-    --cb-fg: #c8d3f5;
-    --cb-gutter: #4b5575;
-    --tok-keyword: #bb9af7;
-    --tok-string: #9ece6a;
-    --tok-comment: #636da6;
-    --tok-number: #ff9e64;
-    --tok-fn: #7aa2f7;
-    --tok-type: #2ac3de;
-    --tok-prop: #7dcfff;
-    --tok-operator: #89ddff;
-    --tok-punct: #8994b8;
-    --tok-tag: #f7768e;
-    --tok-attr: #e0af68;
-    --tok-builtin: #ff9e64;
-    --tok-var: #c0caf5;
+    --cb-bg: var(--code-bg);
+    --cb-header: var(--code-header-bg);
+    --cb-fg: var(--code-fg);
+    --cb-gutter: var(--code-gutter);
 
     width: min(94vw, 1520px);
     height: min(90vh, 960px);
     background: var(--cb-bg);
-    border: 1px solid rgba(var(--ink-rgb), 0.13);
+    border: 1px solid var(--code-border);
     border-radius: 14px;
-    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.74);
+    box-shadow: var(--shadow-panel);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -1037,86 +1021,6 @@
   .mmd-modal.is-resizing {
     user-select: none;
     cursor: col-resize;
-  }
-
-  .mmd-modal.theme-one-dark {
-    --cb-bg: #1e2127;
-    --cb-header: #252932;
-    --cb-fg: #abb2bf;
-    --cb-gutter: #5c6370;
-    --tok-keyword: #c678dd;
-    --tok-string: #98c379;
-    --tok-comment: #6c7380;
-    --tok-number: #d19a66;
-    --tok-fn: #61afef;
-    --tok-type: #e5c07b;
-    --tok-prop: #e06c75;
-    --tok-operator: #56b6c2;
-    --tok-punct: #8a919e;
-    --tok-tag: #e06c75;
-    --tok-attr: #d19a66;
-    --tok-builtin: #56b6c2;
-    --tok-var: #e06c75;
-  }
-
-  .mmd-modal.theme-github-dark {
-    --cb-bg: #12161c;
-    --cb-header: #191e26;
-    --cb-fg: #e6edf3;
-    --cb-gutter: #59636e;
-    --tok-keyword: #ff7b72;
-    --tok-string: #a5d6ff;
-    --tok-comment: #8b949e;
-    --tok-number: #79c0ff;
-    --tok-fn: #d2a8ff;
-    --tok-type: #ffa657;
-    --tok-prop: #79c0ff;
-    --tok-operator: #ff7b72;
-    --tok-punct: #9ea7b3;
-    --tok-tag: #7ee787;
-    --tok-attr: #79c0ff;
-    --tok-builtin: #ffa657;
-    --tok-var: #ffa657;
-  }
-
-  .mmd-modal.theme-monokai {
-    --cb-bg: #1d1c19;
-    --cb-header: #262420;
-    --cb-fg: #f8f8f2;
-    --cb-gutter: #6d6a5e;
-    --tok-keyword: #f92672;
-    --tok-string: #e6db74;
-    --tok-comment: #88846f;
-    --tok-number: #ae81ff;
-    --tok-fn: #a6e22e;
-    --tok-type: #66d9ef;
-    --tok-prop: #f8f8f2;
-    --tok-operator: #f92672;
-    --tok-punct: #b5b2a6;
-    --tok-tag: #f92672;
-    --tok-attr: #a6e22e;
-    --tok-builtin: #66d9ef;
-    --tok-var: #fd971f;
-  }
-
-  .mmd-modal.theme-gruvbox {
-    --cb-bg: #1d1b19;
-    --cb-header: #282522;
-    --cb-fg: #ebdbb2;
-    --cb-gutter: #7c6f64;
-    --tok-keyword: #fb4934;
-    --tok-string: #b8bb26;
-    --tok-comment: #928374;
-    --tok-number: #d3869b;
-    --tok-fn: #8ec07c;
-    --tok-type: #fabd2f;
-    --tok-prop: #83a598;
-    --tok-operator: #fe8019;
-    --tok-punct: #a89984;
-    --tok-tag: #fb4934;
-    --tok-attr: #fabd2f;
-    --tok-builtin: #fe8019;
-    --tok-var: #83a598;
   }
 
   .mmd-modal-header {

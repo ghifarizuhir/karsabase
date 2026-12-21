@@ -1,45 +1,4 @@
-import type { CodeTheme } from "$lib/codeHighlight";
-import type {
-  MermaidCurve,
-  MermaidLineHops,
-  MermaidThemeMode,
-} from "$lib/settings.svelte";
-
-export interface MermaidRenderOptions {
-  themeMode?: MermaidThemeMode;
-  curve?: MermaidCurve;
-  lineHops?: MermaidLineHops;
-}
-
-export interface MermaidThemeMeta {
-  id: MermaidThemeMode;
-  label: string;
-  description: string;
-  bg: string | null;
-}
-
-export const MERMAID_THEME_MODES: MermaidThemeMeta[] = [
-  { id: "sync", label: "Match code theme", description: "Follows your active code theme", bg: null },
-  { id: "neo-dark", label: "Neo Dark", description: "Clean, modern dark look", bg: "#14161b" },
-  { id: "redux-dark-color", label: "Redux Dark", description: "Vibrant dark color palette", bg: "#14161d" },
-  { id: "classic-dark", label: "Classic Dark", description: "Subtle classic dark tones", bg: "#16181c" },
-  { id: "dark", label: "Mermaid Dark", description: "Standard dark theme", bg: "#1a1a1d" },
-  { id: "forest", label: "Forest", description: "Light green theme", bg: "#f6faf5" },
-  { id: "neutral", label: "Neutral", description: "Light minimal theme for printing", bg: "#f8fafc" },
-];
-
-export const MERMAID_CURVES: Array<{ id: MermaidCurve; label: string }> = [
-  { id: "rounded", label: "Rounded" },
-  { id: "basis", label: "Smooth" },
-  { id: "linear", label: "Linear" },
-  { id: "step", label: "Step" },
-];
-
-export const MERMAID_LINE_HOPS: Array<{ id: MermaidLineHops; label: string }> = [
-  { id: false, label: "Plain" },
-  { id: "arc", label: "Arc hops" },
-  { id: "gap", label: "Gap" },
-];
+import type { ResolvedTheme } from "$lib/settings.svelte";
 
 export interface MermaidRenderResult {
   blobUrl: string;
@@ -50,6 +9,7 @@ export interface MermaidRenderResult {
 }
 
 interface ThemePalette {
+  darkMode: boolean;
   bg: string;
   surface: string;
   surfaceAlt: string;
@@ -68,96 +28,44 @@ interface ThemePalette {
   noteBorder: string;
 }
 
-const THEME_PALETTES: Record<CodeTheme, ThemePalette> = {
-  "tokyo-night": {
-    bg: "#141620",
-    surface: "#1f2335",
-    surfaceAlt: "#262b40",
-    clusterBg: "#181b28",
-    fg: "#c8d3f5",
-    muted: "#7b86ad",
-    border: "#414c70",
-    accent: "#7aa2f7",
-    accent2: "#bb9af7",
-    accent3: "#9ece6a",
-    accent4: "#ff9e64",
-    accent5: "#2ac3de",
-    accent6: "#f7768e",
-    line: "#6f80b3",
-    noteBg: "#282230",
-    noteBorder: "#e0af68",
+const THEME_PALETTES: Record<ResolvedTheme, ThemePalette> = {
+  dark: {
+    darkMode: true,
+    bg: "#131314",
+    surface: "#1f1f22",
+    surfaceAlt: "#27272a",
+    clusterBg: "#18181a",
+    fg: "#ececec",
+    muted: "#9b9b9b",
+    border: "#3f3f46",
+    accent: "#60a5fa",
+    accent2: "#a78bfa",
+    accent3: "#4ade80",
+    accent4: "#fb923c",
+    accent5: "#22d3ee",
+    accent6: "#f87171",
+    line: "#71717a",
+    noteBg: "#27241d",
+    noteBorder: "#eab308",
   },
-  "one-dark": {
-    bg: "#1e2127",
-    surface: "#282c34",
-    surfaceAlt: "#313640",
-    clusterBg: "#22262e",
-    fg: "#abb2bf",
-    muted: "#6c7380",
-    border: "#4b5263",
-    accent: "#61afef",
-    accent2: "#c678dd",
-    accent3: "#98c379",
-    accent4: "#d19a66",
-    accent5: "#56b6c2",
-    accent6: "#e06c75",
-    line: "#7c8596",
-    noteBg: "#2f2c24",
-    noteBorder: "#e5c07b",
-  },
-  "github-dark": {
-    bg: "#12161c",
-    surface: "#1d242e",
-    surfaceAlt: "#252e3b",
-    clusterBg: "#161b22",
-    fg: "#e6edf3",
-    muted: "#8b949e",
-    border: "#3b4654",
-    accent: "#58a6ff",
-    accent2: "#d2a8ff",
-    accent3: "#7ee787",
-    accent4: "#ffa657",
-    accent5: "#79c0ff",
-    accent6: "#ff7b72",
-    line: "#6e7c8c",
-    noteBg: "#26231a",
-    noteBorder: "#d29922",
-  },
-  monokai: {
-    bg: "#1d1c19",
-    surface: "#2a2824",
-    surfaceAlt: "#34312c",
-    clusterBg: "#22201d",
-    fg: "#f8f8f2",
-    muted: "#88846f",
-    border: "#524e44",
-    accent: "#66d9ef",
-    accent2: "#ae81ff",
-    accent3: "#a6e22e",
-    accent4: "#fd971f",
-    accent5: "#e6db74",
-    accent6: "#f92672",
-    line: "#8c8773",
-    noteBg: "#312d21",
-    noteBorder: "#e6db74",
-  },
-  gruvbox: {
-    bg: "#1d1b19",
-    surface: "#2b2723",
-    surfaceAlt: "#36312c",
-    clusterBg: "#23201d",
-    fg: "#ebdbb2",
-    muted: "#928374",
-    border: "#574f47",
-    accent: "#83a598",
-    accent2: "#d3869b",
-    accent3: "#b8bb26",
-    accent4: "#fe8019",
-    accent5: "#8ec07c",
-    accent6: "#fb4934",
-    line: "#928374",
-    noteBg: "#332a1d",
-    noteBorder: "#fabd2f",
+  light: {
+    darkMode: false,
+    bg: "#f7f7f9",
+    surface: "#ffffff",
+    surfaceAlt: "#f1f1f4",
+    clusterBg: "#f2f2f5",
+    fg: "#18181b",
+    muted: "#52525b",
+    border: "#d4d4d8",
+    accent: "#2563eb",
+    accent2: "#7c3aed",
+    accent3: "#16a34a",
+    accent4: "#ea580c",
+    accent5: "#0891b2",
+    accent6: "#dc2626",
+    line: "#71717a",
+    noteBg: "#fefce8",
+    noteBorder: "#ca8a04",
   },
 };
 
@@ -233,16 +141,16 @@ export function detectMermaidDiagramType(source: string): string {
   return "Diagram";
 }
 
-function buildThemeVariables(theme: CodeTheme): Record<string, string | boolean> {
-  const p = THEME_PALETTES[theme] ?? THEME_PALETTES["tokyo-night"];
+function buildThemeVariables(theme: ResolvedTheme): Record<string, string | boolean> {
+  const p = THEME_PALETTES[theme] ?? THEME_PALETTES.dark;
   return {
-    darkMode: true,
+    darkMode: p.darkMode,
     background: p.bg,
-    fontFamily: '"Segoe UI", Inter, system-ui, -apple-system, sans-serif',
+    fontFamily: '"Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif',
     fontSize: "14px",
     primaryColor: p.surface,
     primaryTextColor: p.fg,
-    primaryBorderColor: p.accent,
+    primaryBorderColor: p.border,
     secondaryColor: p.surfaceAlt,
     secondaryTextColor: p.fg,
     secondaryBorderColor: p.accent2,
@@ -251,7 +159,7 @@ function buildThemeVariables(theme: CodeTheme): Record<string, string | boolean>
     tertiaryBorderColor: p.border,
     mainBkg: p.surface,
     nodeBkg: p.surface,
-    nodeBorder: p.accent,
+    nodeBorder: p.border,
     nodeTextColor: p.fg,
     clusterBkg: p.clusterBg,
     clusterBorder: p.border,
@@ -330,15 +238,8 @@ function buildThemeVariables(theme: CodeTheme): Record<string, string | boolean>
   };
 }
 
-export function getMermaidCanvasBg(
-  theme: CodeTheme,
-  themeMode: MermaidThemeMode = "sync"
-): string {
-  if (themeMode !== "sync") {
-    const meta = MERMAID_THEME_MODES.find((m) => m.id === themeMode);
-    if (meta?.bg) return meta.bg;
-  }
-  return (THEME_PALETTES[theme] ?? THEME_PALETTES["tokyo-night"]).bg;
+export function getMermaidCanvasBg(theme: ResolvedTheme = "dark"): string {
+  return (THEME_PALETTES[theme] ?? THEME_PALETTES.dark).bg;
 }
 
 type MermaidModule = typeof import("mermaid").default;
@@ -446,25 +347,25 @@ function cleanErrorMessage(err: unknown): string {
  */
 export function renderMermaidIsolated(
   source: string,
-  theme: CodeTheme,
-  options: MermaidRenderOptions = {}
+  theme: ResolvedTheme = "dark"
 ): Promise<MermaidRenderResult> {
   const trimmed = source.trim();
   const diagramType = detectMermaidDiagramType(trimmed);
-  const themeMode = options.themeMode ?? "sync";
-  const curve = options.curve ?? "rounded";
-  const lineHops = options.lineHops ?? "arc";
+  const curve = "rounded" as const;
+  const lineHops = "arc" as const;
 
   const job = async (): Promise<MermaidRenderResult> => {
     const { mermaid, DOMPurify } = await loadDeps();
 
-    const baseConfig = {
+    mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict" as const,
       suppressErrorRendering: true,
       output: {
         cssVariables: false,
       },
+      theme: "base",
+      themeVariables: buildThemeVariables(theme),
       curve,
       lineHops,
       flowchart: {
@@ -486,20 +387,7 @@ export function renderMermaidIsolated(
       gitGraph: {
         useMaxWidth: false,
       },
-    };
-
-    if (themeMode === "sync") {
-      mermaid.initialize({
-        ...baseConfig,
-        theme: "base",
-        themeVariables: buildThemeVariables(theme),
-      });
-    } else {
-      mermaid.initialize({
-        ...baseConfig,
-        theme: themeMode,
-      });
-    }
+    });
 
     const renderId = `karsabase-mmd-${++renderSeq}`;
     let rawSvg: string;

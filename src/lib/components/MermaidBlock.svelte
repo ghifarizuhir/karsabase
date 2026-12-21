@@ -14,7 +14,7 @@
     renderMermaidIsolated,
     type MermaidRenderResult,
   } from "$lib/mermaid";
-  import { appSettings } from "$lib/settings.svelte";
+  import { themeState } from "$lib/settings.svelte";
 
   interface Props {
     text: string;
@@ -47,7 +47,7 @@
     onKeydown,
   }: Props = $props();
 
-  let viewMode = $state<ViewMode>(appSettings.mermaidDefaultView);
+  let viewMode = $state<ViewMode>("preview");
   let zoomMode = $state<"fit" | "manual">("fit");
   let zoomPercent = $state(100);
 
@@ -72,12 +72,8 @@
   let tokens = $derived(highlightCode(text, "mermaid"));
   let diagramType = $derived(detectMermaidDiagramType(text));
   let lineCount = $derived(Math.max(1, text.split("\n").length));
-  let canvasBg = $derived(
-    getMermaidCanvasBg(appSettings.codeTheme, appSettings.mermaidThemeMode)
-  );
-  let effectiveLineNumbers = $derived(
-    appSettings.codeLineNumbers && !appSettings.codeWrap
-  );
+  let canvasBg = $derived(getMermaidCanvasBg(themeState.resolved));
+  let effectiveLineNumbers = true;
 
   let filteredLanguages = $derived.by(() => {
     const q = langQuery.trim().toLowerCase();
@@ -99,10 +95,7 @@
 
   async function runRender(
     source: string,
-    theme: typeof appSettings.codeTheme,
-    themeMode: typeof appSettings.mermaidThemeMode,
-    curve: typeof appSettings.mermaidCurve,
-    lineHops: typeof appSettings.mermaidLineHops
+    theme: typeof themeState.resolved
   ) {
     const trimmed = source.trim();
     if (!trimmed) {
@@ -118,11 +111,7 @@
     isRendering = true;
 
     try {
-      const result = await renderMermaidIsolated(trimmed, theme, {
-        themeMode,
-        curve,
-        lineHops,
-      });
+      const result = await renderMermaidIsolated(trimmed, theme);
       if (destroyed || reqId !== latestReqId) {
         URL.revokeObjectURL(result.blobUrl);
         return;
@@ -145,14 +134,10 @@
 
   $effect(() => {
     const source = text;
-    const theme = appSettings.codeTheme;
-    const themeMode = appSettings.mermaidThemeMode;
-    const curve = appSettings.mermaidCurve;
-    const lineHops = appSettings.mermaidLineHops;
-    const cfgKey = `${theme}|${themeMode}|${curve}|${lineHops}`;
-    const renderKey = `${cfgKey}::${source}`;
-    const isInitialOrConfigChange =
-      lastRenderKey === "" || !lastRenderKey.startsWith(`${cfgKey}::`);
+    const theme = themeState.resolved;
+    const renderKey = `${theme}::${source}`;
+    const isInitialOrThemeChange =
+      lastRenderKey === "" || !lastRenderKey.startsWith(`${theme}::`);
     lastRenderKey = renderKey;
 
     if (renderTimer) {
@@ -160,14 +145,14 @@
       renderTimer = null;
     }
 
-    if (isInitialOrConfigChange) {
-      void runRender(source, theme, themeMode, curve, lineHops);
+    if (isInitialOrThemeChange) {
+      void runRender(source, theme);
       return;
     }
 
     renderTimer = setTimeout(() => {
       renderTimer = null;
-      void runRender(source, theme, themeMode, curve, lineHops);
+      void runRender(source, theme);
     }, RENDER_DEBOUNCE_MS);
   });
 
@@ -358,10 +343,10 @@
 <svelte:window onclick={handleWindowClick} />
 
 <div
-  class={`mmd-card theme-${appSettings.codeTheme} mode-${viewMode}`}
+  class={`mmd-card mode-${viewMode}`}
   class:is-focused={focused}
   class:menu-open={langMenuOpen}
-  style={`--cb-font-size: ${appSettings.codeFontSize}px; --mmd-canvas-bg: ${canvasBg};`}
+  style={`--cb-font-size: 13px; --mmd-canvas-bg: ${canvasBg};`}
 >
   <div class="mmd-header">
     <div class="mmd-header-left">
@@ -517,8 +502,8 @@
             </div>
           {/if}
 
-          <div class="code-scroll" class:wrap={appSettings.codeWrap}>
-            <div class="code-grid" class:wrap={appSettings.codeWrap}>
+          <div class="code-scroll">
+            <div class="code-grid">
               <pre
                 class="code-layer code-highlight"
                 aria-hidden="true"
@@ -655,26 +640,12 @@
 
 <style>
   .mmd-card {
-    /* Default: Tokyo Night */
-    --cb-bg: #141620;
-    --cb-header: #1a1d2a;
-    --cb-border: rgba(var(--ink-rgb), 0.085);
-    --cb-border-focus: rgba(255, 54, 112, 0.45);
-    --cb-fg: #c8d3f5;
-    --cb-gutter: #4b5575;
-    --tok-keyword: #bb9af7;
-    --tok-string: #9ece6a;
-    --tok-comment: #636da6;
-    --tok-number: #ff9e64;
-    --tok-fn: #7aa2f7;
-    --tok-type: #2ac3de;
-    --tok-prop: #7dcfff;
-    --tok-operator: #89ddff;
-    --tok-punct: #8994b8;
-    --tok-tag: #f7768e;
-    --tok-attr: #e0af68;
-    --tok-builtin: #ff9e64;
-    --tok-var: #c0caf5;
+    --cb-bg: var(--code-bg);
+    --cb-header: var(--code-header-bg);
+    --cb-border: var(--code-border);
+    --cb-border-focus: var(--code-border-focus);
+    --cb-fg: var(--code-fg);
+    --cb-gutter: var(--code-gutter);
 
     position: relative;
     margin: 8px 0;
@@ -691,87 +662,7 @@
   .mmd-card.is-focused,
   .mmd-card.menu-open {
     border-color: var(--cb-border-focus);
-    box-shadow: 0 0 0 1px rgba(255, 54, 112, 0.14);
-  }
-
-  .mmd-card.theme-one-dark {
-    --cb-bg: #1e2127;
-    --cb-header: #252932;
-    --cb-fg: #abb2bf;
-    --cb-gutter: #5c6370;
-    --tok-keyword: #c678dd;
-    --tok-string: #98c379;
-    --tok-comment: #6c7380;
-    --tok-number: #d19a66;
-    --tok-fn: #61afef;
-    --tok-type: #e5c07b;
-    --tok-prop: #e06c75;
-    --tok-operator: #56b6c2;
-    --tok-punct: #8a919e;
-    --tok-tag: #e06c75;
-    --tok-attr: #d19a66;
-    --tok-builtin: #56b6c2;
-    --tok-var: #e06c75;
-  }
-
-  .mmd-card.theme-github-dark {
-    --cb-bg: #12161c;
-    --cb-header: #191e26;
-    --cb-fg: #e6edf3;
-    --cb-gutter: #59636e;
-    --tok-keyword: #ff7b72;
-    --tok-string: #a5d6ff;
-    --tok-comment: #8b949e;
-    --tok-number: #79c0ff;
-    --tok-fn: #d2a8ff;
-    --tok-type: #ffa657;
-    --tok-prop: #79c0ff;
-    --tok-operator: #ff7b72;
-    --tok-punct: #9ea7b3;
-    --tok-tag: #7ee787;
-    --tok-attr: #79c0ff;
-    --tok-builtin: #ffa657;
-    --tok-var: #ffa657;
-  }
-
-  .mmd-card.theme-monokai {
-    --cb-bg: #1d1c19;
-    --cb-header: #262420;
-    --cb-fg: #f8f8f2;
-    --cb-gutter: #6d6a5e;
-    --tok-keyword: #f92672;
-    --tok-string: #e6db74;
-    --tok-comment: #88846f;
-    --tok-number: #ae81ff;
-    --tok-fn: #a6e22e;
-    --tok-type: #66d9ef;
-    --tok-prop: #f8f8f2;
-    --tok-operator: #f92672;
-    --tok-punct: #b5b2a6;
-    --tok-tag: #f92672;
-    --tok-attr: #a6e22e;
-    --tok-builtin: #66d9ef;
-    --tok-var: #fd971f;
-  }
-
-  .mmd-card.theme-gruvbox {
-    --cb-bg: #1d1b19;
-    --cb-header: #282522;
-    --cb-fg: #ebdbb2;
-    --cb-gutter: #7c6f64;
-    --tok-keyword: #fb4934;
-    --tok-string: #b8bb26;
-    --tok-comment: #928374;
-    --tok-number: #d3869b;
-    --tok-fn: #8ec07c;
-    --tok-type: #fabd2f;
-    --tok-prop: #83a598;
-    --tok-operator: #fe8019;
-    --tok-punct: #a89984;
-    --tok-tag: #fb4934;
-    --tok-attr: #fabd2f;
-    --tok-builtin: #fe8019;
-    --tok-var: #83a598;
+    box-shadow: 0 0 0 1px var(--code-focus-ring);
   }
 
   .mmd-header {

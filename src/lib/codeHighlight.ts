@@ -17,15 +17,6 @@ export type CodeLanguage =
   | "diff"
   | "mermaid";
 
-export type CodeVariant = "editor" | "minimal" | "terminal" | "bordered";
-
-export type CodeTheme =
-  | "tokyo-night"
-  | "one-dark"
-  | "github-dark"
-  | "monokai"
-  | "gruvbox";
-
 export interface CodeProps {
   language: string;
   title: string;
@@ -39,19 +30,6 @@ export interface CodeLanguageMeta {
   color: string;
   tabSize: number;
   aliases: string[];
-}
-
-export interface CodeVariantMeta {
-  id: CodeVariant;
-  label: string;
-  description: string;
-}
-
-export interface CodeThemeMeta {
-  id: CodeTheme;
-  label: string;
-  bg: string;
-  swatches: [string, string, string, string];
 }
 
 export type CodeTokenKind =
@@ -96,21 +74,6 @@ export const CODE_LANGUAGES: CodeLanguageMeta[] = [
   { id: "markdown", label: "Markdown", short: "MD", color: "#cbd5e1", tabSize: 2, aliases: ["md", "markdown"] },
   { id: "diff", label: "Diff", short: "DIFF", color: "#a3e635", tabSize: 2, aliases: ["diff", "patch"] },
   { id: "mermaid", label: "Mermaid", short: "MMD", color: "#ff3670", tabSize: 2, aliases: ["mermaid", "mmd"] },
-];
-
-export const CODE_VARIANTS: CodeVariantMeta[] = [
-  { id: "editor", label: "Editor", description: "Header bar with line numbers" },
-  { id: "minimal", label: "Minimal", description: "Clean frame; controls appear on hover" },
-  { id: "terminal", label: "Terminal", description: "Window dots and dark console" },
-  { id: "bordered", label: "Accent", description: "Colored left border by language" },
-];
-
-export const CODE_THEMES: CodeThemeMeta[] = [
-  { id: "tokyo-night", label: "Tokyo Night", bg: "#141620", swatches: ["#bb9af7", "#7aa2f7", "#9ece6a", "#ff9e64"] },
-  { id: "one-dark", label: "One Dark", bg: "#1e2127", swatches: ["#c678dd", "#61afef", "#98c379", "#e5c07b"] },
-  { id: "github-dark", label: "GitHub Dark", bg: "#12161c", swatches: ["#ff7b72", "#d2a8ff", "#a5d6ff", "#ffa657"] },
-  { id: "monokai", label: "Monokai", bg: "#1d1c19", swatches: ["#f92672", "#66d9ef", "#a6e22e", "#e6db74"] },
-  { id: "gruvbox", label: "Gruvbox", bg: "#1d1b19", swatches: ["#fb4934", "#8ec07c", "#b8bb26", "#fabd2f"] },
 ];
 
 const LANG_BY_ID = new Map<CodeLanguage, CodeLanguageMeta>(

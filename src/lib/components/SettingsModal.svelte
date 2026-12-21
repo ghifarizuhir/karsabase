@@ -2,28 +2,12 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Icon from "./Icon.svelte";
-  import LanguageIcon from "./LanguageIcon.svelte";
   import AiAppIcon from "./AiAppIcon.svelte";
   import {
-    CODE_THEMES,
-    CODE_VARIANTS,
-    highlightCode,
-  } from "$lib/codeHighlight";
-  import {
-    MERMAID_CURVES,
-    MERMAID_LINE_HOPS,
-    MERMAID_THEME_MODES,
-    getMermaidCanvasBg,
-    renderMermaidIsolated,
-  } from "$lib/mermaid";
-  import {
-    DEFAULT_SETTINGS,
     THEME_MODES,
     appSettings,
     themeState,
     updateSettings,
-    type CodeFontSize,
-    type MermaidViewMode,
   } from "$lib/settings.svelte";
   import {
     approvePairing,
@@ -53,8 +37,6 @@
     | "profile"
     | "space"
     | "appearance"
-    | "code"
-    | "diagrams"
     | "ai_apps"
     | "local_api"
     | "shortcuts";
@@ -546,7 +528,7 @@
           };
         }
       }).then((fn) => {
-        if (mmdDestroyed) {
+        if (destroyed) {
           fn();
         } else {
           unlistenPairing = fn;
@@ -712,73 +694,13 @@
     return Math.floor(Date.now() / 1000) >= k.expires_at;
   }
 
-  const PREVIEW_MERMAID = `flowchart LR
-    A[Note] --> B{Mermaid}
-    B -->|valid| C[SVG]
-    B -->|export| D[PNG 2x]`;
-  const DEFAULT_VIEWS: Array<{ id: MermaidViewMode; label: string }> = [
-    { id: "preview", label: "Preview" },
-    { id: "split", label: "Split" },
-    { id: "code", label: "Code" },
-  ];
-
-  let mmdPreviewUrl = $state<string | null>(null);
-  let mmdPreviewBg = $derived(
-    getMermaidCanvasBg(appSettings.codeTheme, appSettings.mermaidThemeMode)
-  );
-  let mmdPreviewReq = 0;
-  let mmdDestroyed = false;
-
-  function clearMmdPreview() {
-    if (mmdPreviewUrl) {
-      URL.revokeObjectURL(mmdPreviewUrl);
-      mmdPreviewUrl = null;
-    }
-  }
-
-  $effect(() => {
-    if (activeTab !== "diagrams") return;
-    const theme = appSettings.codeTheme;
-    const themeMode = appSettings.mermaidThemeMode;
-    const curve = appSettings.mermaidCurve;
-    const lineHops = appSettings.mermaidLineHops;
-    const req = ++mmdPreviewReq;
-
-    void renderMermaidIsolated(PREVIEW_MERMAID, theme, {
-      themeMode,
-      curve,
-      lineHops,
-    })
-      .then((res) => {
-        if (mmdDestroyed || req !== mmdPreviewReq) {
-          URL.revokeObjectURL(res.blobUrl);
-          return;
-        }
-        clearMmdPreview();
-        mmdPreviewUrl = res.blobUrl;
-      })
-      .catch(() => {
-        // leave previous preview intact
-      });
-  });
+  let destroyed = false;
 
   onDestroy(() => {
-    mmdDestroyed = true;
-    clearMmdPreview();
+    destroyed = true;
     unlistenPairing?.();
     unlistenResize?.();
   });
-
-  const PREVIEW_CODE = `// Global syntax theme preview
-export function formatLabel(title: string, count: number): string {
-  const suffix = count === 1 ? "block" : "blocks";
-  return \`\${title} · \${count} \${suffix}\`;
-}`;
-
-  const previewTokens = highlightCode(PREVIEW_CODE, "typescript");
-  const previewLines = PREVIEW_CODE.split("\n").length;
-
-  const FONT_SIZES: CodeFontSize[] = [12, 13, 14];
 
   const SHORTCUTS: { keys: string[]; label: string }[] = [
     { keys: ["Ctrl", "K"], label: "Open search" },
@@ -793,42 +715,6 @@ export function formatLabel(title: string, count: number): string {
     { keys: ["Shift", "Tab"], label: "Decrease indent or previous table cell" },
     { keys: ["Esc"], label: "Close modal or popover" },
   ];
-
-  let isCodeModified = $derived(
-    appSettings.codeTheme !== DEFAULT_SETTINGS.codeTheme ||
-      appSettings.codeVariant !== DEFAULT_SETTINGS.codeVariant ||
-      appSettings.codeLineNumbers !== DEFAULT_SETTINGS.codeLineNumbers ||
-      appSettings.codeWrap !== DEFAULT_SETTINGS.codeWrap ||
-      appSettings.codeFontSize !== DEFAULT_SETTINGS.codeFontSize
-  );
-
-  let isDiagramsModified = $derived(
-    appSettings.mermaidThemeMode !== DEFAULT_SETTINGS.mermaidThemeMode ||
-      appSettings.mermaidCurve !== DEFAULT_SETTINGS.mermaidCurve ||
-      appSettings.mermaidLineHops !== DEFAULT_SETTINGS.mermaidLineHops ||
-      appSettings.mermaidDefaultView !== DEFAULT_SETTINGS.mermaidDefaultView ||
-      appSettings.mermaidSplitPct !== DEFAULT_SETTINGS.mermaidSplitPct
-  );
-
-  function resetCodeSettings() {
-    updateSettings({
-      codeTheme: DEFAULT_SETTINGS.codeTheme,
-      codeVariant: DEFAULT_SETTINGS.codeVariant,
-      codeLineNumbers: DEFAULT_SETTINGS.codeLineNumbers,
-      codeWrap: DEFAULT_SETTINGS.codeWrap,
-      codeFontSize: DEFAULT_SETTINGS.codeFontSize,
-    });
-  }
-
-  function resetDiagramSettings() {
-    updateSettings({
-      mermaidThemeMode: DEFAULT_SETTINGS.mermaidThemeMode,
-      mermaidCurve: DEFAULT_SETTINGS.mermaidCurve,
-      mermaidLineHops: DEFAULT_SETTINGS.mermaidLineHops,
-      mermaidDefaultView: DEFAULT_SETTINGS.mermaidDefaultView,
-      mermaidSplitPct: DEFAULT_SETTINGS.mermaidSplitPct,
-    });
-  }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -964,24 +850,6 @@ export function formatLabel(title: string, count: number): string {
           >
             <Icon name="sliders" size={16} />
             <span>Appearance</span>
-          </button>
-          <button
-            type="button"
-            class="nav-item"
-            class:active={activeTab === "code"}
-            onclick={() => (activeTab = "code")}
-          >
-            <Icon name="code" size={16} />
-            <span>Code Blocks</span>
-          </button>
-          <button
-            type="button"
-            class="nav-item"
-            class:active={activeTab === "diagrams"}
-            onclick={() => (activeTab = "diagrams")}
-          >
-            <LanguageIcon lang="mermaid" size={16} />
-            <span>Diagrams</span>
           </button>
           <button
             type="button"
@@ -1215,16 +1083,9 @@ export function formatLabel(title: string, count: number): string {
               <button
                 type="button"
                 class="pill-btn"
-                onclick={() => (activeTab = "code")}
+                onclick={() => (activeTab = "appearance")}
               >
-                Code Blocks
-              </button>
-              <button
-                type="button"
-                class="pill-btn"
-                onclick={() => (activeTab = "diagrams")}
-              >
-                Diagrams
+                Appearance
               </button>
               <button
                 type="button"
@@ -1242,311 +1103,6 @@ export function formatLabel(title: string, count: number): string {
               </button>
             </div>
           </section>
-        {:else if activeTab === "code"}
-          <div class="page-heading">
-            <h2>Code blocks</h2>
-            <p class="page-desc">
-              Customize how code blocks look across all your spaces.
-            </p>
-          </div>
-          <section class="section">
-            <div class="section-head">
-              <h3>Syntax theme</h3>
-            </div>
-            <p class="section-desc">
-              Choose the colors used for code highlighting.
-            </p>
-
-            <div class="theme-grid">
-              {#each CODE_THEMES as t (t.id)}
-                <button
-                  type="button"
-                  class="theme-card"
-                  class:selected={appSettings.codeTheme === t.id}
-                  onclick={() => updateSettings({ codeTheme: t.id })}
-                >
-                  <span class="theme-swatch-box" style={`background: ${t.bg}`}>
-                    {#each t.swatches as sw}
-                      <span class="sw-dot" style={`background: ${sw}`}></span>
-                    {/each}
-                  </span>
-                  <span class="theme-label">{t.label}</span>
-                </button>
-              {/each}
-            </div>
-
-            <div
-              class={`preview-card variant-${appSettings.codeVariant} theme-${appSettings.codeTheme}`}
-              style={`--cb-font-size: ${appSettings.codeFontSize}px;`}
-            >
-              {#if appSettings.codeVariant !== "minimal"}
-                <div class="preview-header">
-                  {#if appSettings.codeVariant === "terminal"}
-                    <span class="term-dots" aria-hidden="true">
-                      <span class="d-r"></span>
-                      <span class="d-y"></span>
-                      <span class="d-g"></span>
-                    </span>
-                  {/if}
-                  <span class="preview-lang">
-                    <LanguageIcon lang="typescript" size={14} />
-                    TypeScript
-                  </span>
-                  <span class="preview-file">preview.ts</span>
-                </div>
-              {/if}
-              <div
-                class="preview-body"
-                class:has-gutter={appSettings.codeLineNumbers && !appSettings.codeWrap}
-              >
-                {#if appSettings.codeLineNumbers && !appSettings.codeWrap}
-                  <div class="preview-gutter" aria-hidden="true">
-                    {#each { length: previewLines } as _, i}
-                      <span>{i + 1}</span>
-                    {/each}
-                  </div>
-                {/if}
-                <pre
-                  class="preview-code"
-                  class:wrap={appSettings.codeWrap}
-                >{#each previewTokens as tok}<span class="tok tok-{tok.kind}">{tok.text}</span>{/each}</pre>
-              </div>
-            </div>
-          </section>
-
-          <section class="section">
-            <div class="section-head">
-              <h3>Block style</h3>
-            </div>
-            <p class="section-desc">
-              Blocks created with <code>/terminal</code> always keep their terminal look.
-            </p>
-
-            <div class="variant-grid">
-              {#each CODE_VARIANTS as v (v.id)}
-                <button
-                  type="button"
-                  class="variant-card"
-                  class:selected={appSettings.codeVariant === v.id}
-                  onclick={() => updateSettings({ codeVariant: v.id })}
-                >
-                  <span class={`mini-preview mini-${v.id}`} aria-hidden="true">
-                    <span class="mp-bar"></span>
-                    <span class="mp-line"></span>
-                    <span class="mp-line short"></span>
-                  </span>
-                  <span class="variant-name">{v.label}</span>
-                  <span class="variant-desc">{v.description}</span>
-                </button>
-              {/each}
-            </div>
-          </section>
-
-          <section class="section">
-            <div class="section-head">
-              <h3>Display</h3>
-            </div>
-            <div class="setting-row">
-              <div class="row-copy">
-                <span class="row-title">Line numbers</span>
-                <span class="row-desc">Show line numbers on the left (hidden when word wrap is on)</span>
-              </div>
-              <button
-                type="button"
-                class="switch-btn"
-                class:on={appSettings.codeLineNumbers}
-                aria-pressed={appSettings.codeLineNumbers}
-                aria-label="Toggle line numbers"
-                onclick={() =>
-                  updateSettings({
-                    codeLineNumbers: !appSettings.codeLineNumbers,
-                  })}
-              >
-                <span class="switch-thumb"></span>
-              </button>
-            </div>
-
-            <div class="setting-row">
-              <div class="row-copy">
-                <span class="row-title">Word wrap</span>
-                <span class="row-desc">Wrap long lines instead of horizontal scroll</span>
-              </div>
-              <button
-                type="button"
-                class="switch-btn"
-                class:on={appSettings.codeWrap}
-                aria-pressed={appSettings.codeWrap}
-                aria-label="Toggle word wrap"
-                onclick={() =>
-                  updateSettings({
-                    codeWrap: !appSettings.codeWrap,
-                  })}
-              >
-                <span class="switch-thumb"></span>
-              </button>
-            </div>
-
-            <div class="setting-row">
-              <div class="row-copy">
-                <span class="row-title">Code font size</span>
-                <span class="row-desc">Size of text inside code blocks</span>
-              </div>
-              <div class="segmented" role="group" aria-label="Code font size">
-                {#each FONT_SIZES as size}
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    class:active={appSettings.codeFontSize === size}
-                    onclick={() => updateSettings({ codeFontSize: size })}
-                  >
-                    {size}px
-                  </button>
-                {/each}
-              </div>
-            </div>
-          </section>
-
-          <div class="footer-actions">
-            <span class="persist-note">Saved automatically on this device</span>
-            <button
-              type="button"
-              class="reset-btn"
-              disabled={!isCodeModified}
-              onclick={resetCodeSettings}
-            >
-              Reset defaults
-            </button>
-          </div>
-        {:else if activeTab === "diagrams"}
-          <div class="page-heading">
-            <h2>Diagrams</h2>
-            <p class="page-desc">
-              Customize how Mermaid diagrams look and open across your spaces.
-            </p>
-          </div>
-          <section class="section">
-            <div class="section-head">
-              <h3>Diagram theme</h3>
-            </div>
-            <p class="section-desc">
-              Match your active code theme automatically, or pick a style below.
-            </p>
-
-            <div class="mmd-theme-grid">
-              {#each MERMAID_THEME_MODES as mt (mt.id)}
-                <button
-                  type="button"
-                  class="mmd-theme-card"
-                  class:selected={appSettings.mermaidThemeMode === mt.id}
-                  onclick={() => updateSettings({ mermaidThemeMode: mt.id })}
-                >
-                  <span
-                    class="mmd-theme-dot"
-                    style={`background: ${
-                      mt.bg ??
-                      CODE_THEMES.find((c) => c.id === appSettings.codeTheme)?.bg ??
-                      "#141620"
-                    }`}
-                  ></span>
-                  <span class="mmd-theme-copy">
-                    <span class="mmd-theme-name">{mt.label}</span>
-                    <span class="mmd-theme-desc">{mt.description}</span>
-                  </span>
-                </button>
-              {/each}
-            </div>
-
-            <div
-              class="mmd-live-preview"
-              style={`background: ${mmdPreviewBg};`}
-            >
-              {#if mmdPreviewUrl}
-                <img
-                  class="mmd-live-img"
-                  src={mmdPreviewUrl}
-                  alt="Live Mermaid theme preview"
-                  draggable="false"
-                />
-              {:else}
-                <span class="mmd-live-loading">Rendering preview…</span>
-              {/if}
-            </div>
-          </section>
-
-          <section class="section">
-            <div class="section-head">
-              <h3>Layout and behavior</h3>
-            </div>
-
-            <div class="setting-row">
-              <div class="row-copy">
-                <span class="row-title">Edge curve</span>
-                <span class="row-desc">Line style connecting nodes in flowcharts and graphs</span>
-              </div>
-              <div class="segmented" role="group" aria-label="Edge curve">
-                {#each MERMAID_CURVES as c (c.id)}
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    class:active={appSettings.mermaidCurve === c.id}
-                    onclick={() => updateSettings({ mermaidCurve: c.id })}
-                  >
-                    {c.label}
-                  </button>
-                {/each}
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <div class="row-copy">
-                <span class="row-title">Crossing lines</span>
-                <span class="row-desc">Choose how lines look when they cross each other</span>
-              </div>
-              <div class="segmented" role="group" aria-label="Crossing lines">
-                {#each MERMAID_LINE_HOPS as lh (String(lh.id))}
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    class:active={appSettings.mermaidLineHops === lh.id}
-                    onclick={() => updateSettings({ mermaidLineHops: lh.id })}
-                  >
-                    {lh.label}
-                  </button>
-                {/each}
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <div class="row-copy">
-                <span class="row-title">Default inline view</span>
-                <span class="row-desc">How diagram blocks open by default on a page</span>
-              </div>
-              <div class="segmented" role="group" aria-label="Default inline view">
-                {#each DEFAULT_VIEWS as dv (dv.id)}
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    class:active={appSettings.mermaidDefaultView === dv.id}
-                    onclick={() => updateSettings({ mermaidDefaultView: dv.id })}
-                  >
-                    {dv.label}
-                  </button>
-                {/each}
-              </div>
-            </div>
-          </section>
-
-          <div class="footer-actions">
-            <span class="persist-note">Saved automatically on this device · Editor panel width: {Math.round(appSettings.mermaidSplitPct)}%</span>
-            <button
-              type="button"
-              class="reset-btn"
-              disabled={!isDiagramsModified}
-              onclick={resetDiagramSettings}
-            >
-              Reset defaults
-            </button>
-          </div>
         {:else if activeTab === "ai_apps"}
           <div class="page-heading">
             <h2>AI apps &amp; MCP</h2>

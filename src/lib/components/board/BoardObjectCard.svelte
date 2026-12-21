@@ -15,7 +15,7 @@
     type ObjectSummary,
     type ObjectType,
   } from "$lib/workspace";
-  import { appSettings } from "$lib/settings.svelte";
+  import { themeState } from "$lib/settings.svelte";
   import { renderMermaidIsolated } from "$lib/mermaid";
   import { colorById, type ObjectRefElement } from "$lib/board/elements";
   import { SIDES, type Rect, type ResizeHandle } from "$lib/board/geometry";
@@ -114,21 +114,18 @@
   const mermaidKeys = new Map<string, string>();
 
   $effect(() => {
-    const theme = appSettings.codeTheme;
-    const mode = appSettings.mermaidThemeMode;
-    const curve = appSettings.mermaidCurve;
-    const lineHops = appSettings.mermaidLineHops;
+    const theme = themeState.resolved;
     const activeIds = new Set<string>();
 
     for (const blk of previewBlocks) {
       if (blk.type !== "code" || blk.language !== "mermaid" || !blk.text.trim()) continue;
       activeIds.add(blk.id);
-      const sig = `${theme}|${mode}|${curve}|${String(lineHops)}|${blk.text.trim()}`;
+      const sig = `${theme}|${blk.text.trim()}`;
       if (mermaidKeys.get(blk.id) === sig) continue;
       mermaidKeys.set(blk.id, sig);
       const blockId = blk.id;
       const src = blk.text.trim();
-      renderMermaidIsolated(src, theme, { themeMode: mode, curve, lineHops })
+      renderMermaidIsolated(src, theme)
         .then((res) => {
           if (mermaidKeys.get(blockId) !== sig) {
             URL.revokeObjectURL(res.blobUrl);

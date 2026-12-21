@@ -40,16 +40,6 @@
   let showNewForm = $state(false);
   let newName = $state("");
   let isCreating = $state(false);
-  let isOpeningLinked = $state(false);
-  let isImportingFolder = $state(false);
-  let folderInputEl = $state<HTMLInputElement | null>(null);
-
-  $effect(() => {
-    if (folderInputEl) {
-      folderInputEl.setAttribute("webkitdirectory", "");
-      folderInputEl.setAttribute("directory", "");
-    }
-  });
 
   function resetForm() {
     newName = "";
@@ -59,40 +49,6 @@
   async function handleSelect(spaceId: string) {
     onClose();
     await onSelectSpace(spaceId);
-  }
-
-  async function handleOpenLinkedClick() {
-    if (!onOpenLinkedFolder || isOpeningLinked) return;
-    isOpeningLinked = true;
-    try {
-      const ok = await onOpenLinkedFolder(newName.trim() || undefined);
-      if (ok) {
-        resetForm();
-        onClose();
-      }
-    } finally {
-      isOpeningLinked = false;
-    }
-  }
-
-  async function handleFolderPicked(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const files = input.files;
-    if (!files || files.length === 0 || !onImportSpaceFolder) {
-      input.value = "";
-      return;
-    }
-    isImportingFolder = true;
-    try {
-      const ok = await onImportSpaceFolder(files, newName.trim() || undefined);
-      if (ok) {
-        resetForm();
-        onClose();
-      }
-    } finally {
-      isImportingFolder = false;
-      input.value = "";
-    }
   }
 
   async function submitNewSpace(e: SubmitEvent) {
@@ -178,43 +134,8 @@
       }}
     >
       <Icon name="plus" size={14} />
-      <span>New space…</span>
+      <span>New Workspace</span>
     </button>
-
-    {#if onOpenLinkedFolder}
-      <button
-        type="button"
-        class="menu-action-btn"
-        role="menuitem"
-        disabled={isOpeningLinked}
-        onclick={handleOpenLinkedClick}
-        title="Read & write .md files directly on disk"
-      >
-        <Icon name="folder-open" size={14} color="#86efac" />
-        <span>{isOpeningLinked ? "Opening folder…" : "Open live folder…"}</span>
-      </button>
-    {/if}
-
-    {#if onImportSpaceFolder}
-      <input
-        bind:this={folderInputEl}
-        type="file"
-        multiple
-        class="hidden-file-input"
-        onchange={handleFolderPicked}
-      />
-      <button
-        type="button"
-        class="menu-action-btn"
-        role="menuitem"
-        disabled={isImportingFolder}
-        onclick={() => folderInputEl?.click()}
-        title="Copy Markdown files into karsabase SQLite database"
-      >
-        <Icon name="folder" size={14} />
-        <span>{isImportingFolder ? "Importing…" : "Import folder as copy…"}</span>
-      </button>
-    {/if}
   {:else}
     <form class="new-space-form" onsubmit={submitNewSpace}>
       <div class="form-title">New Space</div>
@@ -317,10 +238,6 @@
     flex-shrink: 0;
   }
 
-  .space-avatar.default-avatar {
-    background: linear-gradient(145deg, #fbbf24 0%, #f59e0b 65%, #d97706 100%);
-  }
-
   .live-dot {
     position: absolute;
     right: -2px;
@@ -396,10 +313,6 @@
     cursor: default;
   }
 
-  .hidden-file-input {
-    display: none;
-  }
-
   .new-space-form {
     padding: 6px 4px 4px;
     display: flex;
@@ -423,31 +336,6 @@
     color: var(--text-primary);
     font: inherit;
     font-size: 13px;
-  }
-
-  .emoji-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 3px;
-  }
-
-  .emoji-pick {
-    width: 26px;
-    height: 26px;
-    border-radius: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 13px;
-  }
-
-  .emoji-pick:hover {
-    background: rgba(var(--ink-rgb), 0.08);
-  }
-
-  .emoji-pick.selected {
-    background: rgba(59, 130, 246, 0.25);
-    outline: 1px solid rgba(59, 130, 246, 0.6);
   }
 
   .form-actions {
