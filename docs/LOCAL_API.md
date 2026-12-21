@@ -1,7 +1,7 @@
 # karsabase Local HTTP API
 
 Local API untuk agent/AI mengakses workspace karsabase lewat HTTP loopback.
-Default: `http://127.0.0.1:31019` (harus diaktifkan dulu di **Settings → Local API**).
+Default: `http://127.0.0.1:31019` (harus diaktifkan dulu di **Settings → AI & Integrations**).
 
 > **Indeks mesin:** `GET /v1` (tanpa auth) mengembalikan manifest lengkap JSON.
 > Untuk discovery hemat token, gunakan `GET /v1?format=compact` (atau header `Accept: text/plain`).

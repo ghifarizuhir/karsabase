@@ -977,15 +977,6 @@
     color: var(--text-primary);
   }
 
-  .type-chip.add-type-chip {
-    border-style: dashed;
-    color: var(--text-muted);
-  }
-
-  .type-chip.add-type-chip:hover {
-    color: var(--text-primary);
-  }
-
   .controls-bar {
     display: flex;
     align-items: center;

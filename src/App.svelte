@@ -1783,7 +1783,6 @@
         {activeTypeFilter}
         isCollectionActive={viewMode.kind === "collection"}
         selectedObjectId={viewMode.kind === "object" ? selectedObjectId : null}
-        showSpacesRail={false}
         {isLinkedSpace}
         {isSyncingSpace}
         onSyncSpace={handleSyncActiveSpace}
@@ -2459,17 +2458,6 @@
     gap: 6px;
     margin-bottom: 8px;
     min-height: 22px;
-  }
-
-  .doc-emoji-btn {
-    font-size: 54px;
-    line-height: 1.05;
-    padding: 2px 4px;
-    border-radius: var(--radius-md);
-  }
-
-  .doc-emoji-btn:hover {
-    background: var(--bg-surface);
   }
 
   .doc-type-badge {

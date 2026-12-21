@@ -21,7 +21,6 @@
     activeTypeFilter: string | null;
     isCollectionActive: boolean;
     selectedObjectId: string | null;
-    showSpacesRail: boolean;
     isLinkedSpace?: boolean;
     isSyncingSpace?: boolean;
     onSyncSpace?: () => void | Promise<void>;
@@ -53,7 +52,6 @@
     activeTypeFilter,
     isCollectionActive,
     selectedObjectId,
-    showSpacesRail,
     isLinkedSpace = false,
     isSyncingSpace = false,
     onSyncSpace,
@@ -783,17 +781,6 @@
     flex-shrink: 0;
   }
 
-  .filter-divider {
-    height: 1px;
-    background: var(--border-subtle);
-    margin: 4px 2px;
-  }
-
-  .filter-option.new-type-trigger {
-    color: var(--text-muted);
-    font-size: 12px;
-  }
-
   .active-filter-bar {
     margin-top: 8px;
     display: flex;
@@ -1129,35 +1116,6 @@
     white-space: nowrap;
   }
 
-  .new-type-form {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 6px;
-    border-radius: 7px;
-    background: rgba(var(--ink-rgb), 0.03);
-    border: 1px solid var(--border-subtle);
-  }
-
-  .new-type-actions {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  .cancel-type-btn {
-    padding: 4px 8px;
-    border-radius: var(--radius-sm);
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .cancel-type-btn:hover {
-    color: var(--text-primary);
-    background: rgba(var(--ink-rgb), 0.06);
-  }
-
   .form-input {
     width: 100%;
     padding: 5px 8px;
@@ -1172,19 +1130,5 @@
 
   .form-input:focus {
     border-color: var(--border-strong);
-  }
-
-  .submit-type-btn {
-    padding: 4px 10px;
-    border-radius: var(--radius-sm);
-    background: var(--text-primary);
-    color: #141414;
-    font-weight: 600;
-    font-size: 12px;
-  }
-
-  .submit-type-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
   }
 </style>
