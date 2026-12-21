@@ -12,7 +12,7 @@ karsabase is a local-first, object-based knowledge workspace desktop app: **Taur
 ## Commands
 
 - `npm run check` — svelte-check + TypeScript typecheck.
-- `npm test` — Vitest unit tests (`src/**/*.test.ts`: domain helpers, board model/geometry/clipboard, codeHighlight tokenizers, mermaid helpers, api preview backend, plus store/controller tests `stores/workspace.svelte.test.ts` and `stores/sync.svelte.test.ts`, `features/workspace/titleBarTabs.test.ts`, and `architecture.test.ts` boundary checks). `vitest.config.ts` loads `@sveltejs/vite-plugin-svelte` so `.svelte.ts` runes compile in the node test env.
+- `npm test` — Vitest unit tests (`src/**/*.test.ts`: domain helpers, board model/geometry/clipboard, codeHighlight tokenizers, mermaid helpers, api preview backend, plus store/controller tests `stores/workspace.svelte.test.ts` and `stores/sync.svelte.test.ts`, `features/workspace/titleBarTabs.test.ts`, `architecture.test.ts` boundary checks, and `api/invoke-contract.test.ts` command/arg contract checks). `vitest.config.ts` loads `@sveltejs/vite-plugin-svelte` so `.svelte.ts` runes compile in the node test env.
 - `npm run build` — Vite build to `dist/`.
 - `npm run tauri dev` — desktop app (Vite `strictPort` 1440; `tauri.conf.json` `devUrl` is hardcoded to 1440, so changing `KARSABASE_VITE_PORT` alone breaks Tauri dev unless `devUrl` is updated too).
 - `cargo test --manifest-path src-tauri/Cargo.toml` — all Rust tests (in-memory SQLite via `setup_test_db`, no external services). Single test: append a name filter, e.g. `... --lib <filter>`.
@@ -55,7 +55,7 @@ karsabase is a local-first, object-based knowledge workspace desktop app: **Taur
   - Every relative path must pass `vault` jail validation; never join user paths directly.
   - Deleting linked objects moves files to recycle bin, not hard delete.
 - **Validation enums** live in Rust: block types in `db/blocks.rs` (`VALID_BLOCK_TYPES`), property data types in `db/objects.rs` (`VALID_PROPERTY_TYPES`), view types in `db/views.rs` (`VALID_VIEW_TYPES`). The frontend catalogs (`domain/catalog.ts` `BLOCK_TYPE_META` / `PROPERTY_DATA_TYPES`, `ViewType` in `domain/types.ts`) are guarded against drift by `src/lib/domain/contract.test.ts` (Vitest reads the Rust constants; update both sides together).
-- **Tauri command naming**: several commands have `_cmd` suffix (e.g. `get_object_detail_cmd`) while DB functions lack it; invoke arg keys are camelCase in TS, snake_case params in Rust.
+- **Tauri command naming**: several commands have `_cmd` suffix (e.g. `get_object_detail_cmd`) while DB functions lack it; invoke arg keys are camelCase in TS, snake_case params in Rust. `src/lib/api/invoke-contract.test.ts` enforces that every `invoke()` command exists as a `#[tauri::command]`, static payload keys match non-injected Rust params (camelCase), unused Rust commands are explicitly allowlisted, and all commands are registered in `generate_handler!` — update Rust + TS + test together.
 - **CSP is strict** (`script-src 'self'`), set in `src-tauri/tauri.conf.json`; window uses `decorations: false` with custom `TitleBar.svelte` (window controls need capabilities in `src-tauri/capabilities/default.json`). `src-tauri/gen/schemas` is generated.
 - **External changes**: the app polls `PRAGMA data_version` and subscribes to local-API/vault events; after mutations in one surface, other surfaces pick up changes through these channels rather than reloading the whole app. Flush pending editor edits (`flushPendingEdits`) before switching context.
 - **Security / audit** (see `SECURITY.md`):
