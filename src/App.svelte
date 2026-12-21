@@ -16,21 +16,11 @@
   import { initSettings } from "$lib/settings.svelte";
   import { pushToast, disposeToasts } from "$lib/stores/toasts.svelte";
   import { updateState, checkForAppUpdate, openUpdateReleaseUrl } from "$lib/stores/updateState.svelte";
-  import {
-    addTabIfMissing,
-    canGoBack as canGoBackIndex,
-    canGoForward as canGoForwardIndex,
-    pushHistoryEntry,
-    removeObjectTab as removeObjectTabFromList,
-    removeTab,
-    tabIdForEntry,
-    type NavEntry,
-    type WorkspaceTab,
-  } from "$lib/domain/navigation";
+  import type { NavEntry } from "$lib/domain/navigation";
+  import { WorkspaceStore } from "$lib/stores/workspace.svelte";
   import AppOverlays from "$lib/features/workspace/AppOverlays.svelte";
   import {
     archiveObject,
-    checkForUpdate,
     checkObjectDiskStatus,
     collectAncestorFolderPaths,
     createFolder,
@@ -44,21 +34,17 @@
     deleteSpace,
     deleteView,
     exportObjectMarkdown,
-    getObjectBacklinks,
     getDbDataVersion,
     getObjectDetail,
     importMarkdownObject,
     importSpaceFromFolder,
     listArchivedObjects,
-    listObjectsWithProperties,
-    listViews,
     listenLocalApiDataChanged,
     listenPairingRequested,
     listenVaultFsChanged,
     loadWorkspaceSnapshot,
     normalizeFolderPath,
     openLinkedFolderSpace,
-    openReleasePage,
     parsePropertyValue,
     pickNativeFolder,
     prepareFolderImport,
@@ -89,48 +75,12 @@
     type WorkspaceSnapshot,
   } from "$lib/workspace";
 
-  let snapshot = $state<WorkspaceSnapshot | null>(null);
-  let selectedObjectId = $state<string | null>(null);
-  let activeObjectDetail = $state<ObjectDetail | null>(null);
-  let saveStatus = $state<"idle" | "saving" | "saved">("idle");
-  let saveStatusTimer: ReturnType<typeof setTimeout> | null = null;
-  let activeSaves = 0;
-  function beginSaving() {
-    activeSaves++;
-    if (saveStatusTimer) {
-      clearTimeout(saveStatusTimer);
-      saveStatusTimer = null;
-    }
-    saveStatus = "saving";
-  }
+  const workspace = new WorkspaceStore({
+    beforeNavigate: () => flushPendingEdits(),
+    closeMenus: () => closeMenus(),
+  });
 
-  function finishSaving(succeeded: boolean) {
-    activeSaves = Math.max(0, activeSaves - 1);
-    if (activeSaves > 0) return;
-    if (!succeeded) {
-      saveStatus = "idle";
-      return;
-    }
-    saveStatus = "saved";
-    if (saveStatusTimer) clearTimeout(saveStatusTimer);
-    saveStatusTimer = setTimeout(() => {
-      saveStatus = "idle";
-      saveStatusTimer = null;
-    }, 1600);
-  }
-
-  let backlinks = $state<BacklinkItem[]>([]);
-  let activeTypeFilter = $state<string | null>(null);
-
-  let viewMode = $state<NavEntry>({ kind: "object", objectId: "" });
-  let historyStack = $state<NavEntry[]>([]);
-  let historyIndex = $state(-1);
-  let openTabs = $state<WorkspaceTab[]>([]);
-  let activeTabId = $state<string | null>(null);
   let showAddTabMenu = $state(false);
-
-  let collectionItems = $state<ObjectWithProperties[]>([]);
-  let collectionViews = $state<ViewDef[]>([]);
 
   let showSidebar = $state(true);
   let showSpacesMenu = $state(false);
@@ -147,7 +97,6 @@
 
   let showIconPicker = $state(false);
 
-  let titleDraft = $state("");
   let titleInputEl = $state<HTMLInputElement | null>(null);
   let blockEditorRef = $state<{
     flush: () => Promise<void>;
@@ -195,36 +144,21 @@
   }
 
   $effect(() => {
-    if (viewMode.kind !== "object" || isBoardObject || !activeObjectDetail) {
+    if (workspace.viewMode.kind !== "object" || workspace.isBoardObject || !workspace.activeObjectDetail) {
       pageHeadings = [];
       activeHeadingId = null;
     }
   });
-  let errorBanner = $state<string | null>(null);
-  let diskConflict = $state<{
-    objectId: string;
-    kind: "modified" | "conflict";
-    message: string;
-    pendingBlocks?: BlockInput[];
-  } | null>(null);
-  let isSyncingSpace = $state(false);
   let queuedWatcherSync = false;
   let unlistenVaultFs: (() => void) | null = null;
   let unlistenPairingReq: (() => void) | null = null;
   let unlistenLocalApiData: (() => void) | null = null;
   let watchedSpaceId: string | null = null;
   let confirmDelete = $state(false);
-  let titleSaveTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const activeSpace = $derived(
-    snapshot?.spaces.find((s) => s.id === snapshot?.active_space_id) ?? null
-  );
-
-  const isLinkedSpace = $derived(activeSpace?.source_kind === "folder");
 
   $effect(() => {
-    const spaceId = snapshot?.active_space_id ?? null;
-    const isFolder = activeSpace?.source_kind === "folder";
+    const spaceId = workspace.snapshot?.active_space_id ?? null;
+    const isFolder = workspace.activeSpace?.source_kind === "folder";
     if (!spaceId || !isFolder) {
       if (watchedSpaceId !== null) {
         watchedSpaceId = null;
@@ -239,45 +173,25 @@
     });
   });
 
-  const selectedObject = $derived(
-    snapshot?.objects.find((o) => o.id === selectedObjectId) ?? null
-  );
-
-  const selectedType = $derived(
-    snapshot?.object_types.find((t) => t.id === selectedObject?.type_id) ?? null
-  );
-  const isBoardObject = $derived(
-    Boolean(
-      activeObjectDetail &&
-        snapshot?.object_types.find((t) => t.id === activeObjectDetail?.object.type_id)
-          ?.layout === "board"
-    )
-  );
   let boardViewRef = $state<{ flush: () => Promise<void>; isDirty: () => boolean; reload: () => Promise<void> } | null>(null);
 
-  const activeCollectionType = $derived.by(() => {
-    if (viewMode.kind !== "collection" || !viewMode.typeId) return null;
-    const targetId = viewMode.typeId;
-    return snapshot?.object_types.find((t) => t.id === targetId) ?? null;
-  });
-
   const activeHeader = $derived.by(() => {
-    if (viewMode.kind === "collection") {
+    if (workspace.viewMode.kind === "collection") {
       return {
-        title: activeCollectionType
-          ? `${activeCollectionType.name}s`
+        title: workspace.activeCollectionType
+          ? `${workspace.activeCollectionType.name}s`
           : "All Objects",
         emoji: null as string | null,
-        iconName: iconNameForTypeKey(activeCollectionType?.key),
-        iconColor: typeColorForKey(activeCollectionType?.key),
+        iconName: iconNameForTypeKey(workspace.activeCollectionType?.key),
+        iconColor: typeColorForKey(workspace.activeCollectionType?.key),
       };
     }
-    if (selectedObject) {
+    if (workspace.selectedObject) {
       return {
-        title: titleDraft || "Untitled",
+        title: workspace.titleDraft || "Untitled",
         emoji: null as string | null,
-        iconName: iconNameForTypeKey(selectedType?.key),
-        iconColor: typeColorForKey(selectedType?.key),
+        iconName: iconNameForTypeKey(workspace.selectedType?.key),
+        iconColor: typeColorForKey(workspace.selectedType?.key),
       };
     }
     return {
@@ -289,9 +203,9 @@
   });
 
   const inlineMetaPills = $derived.by(() => {
-    if (!activeObjectDetail || !snapshot) return [] as string[];
+    if (!workspace.activeObjectDetail || !workspace.snapshot) return [] as string[];
     const pills: string[] = [];
-    for (const pv of activeObjectDetail.property_values) {
+    for (const pv of workspace.activeObjectDetail.property_values) {
       const val = parsePropertyValue(pv.value_json);
       if (typeof val === "string" && val.trim()) {
         pills.push(val.trim());
@@ -309,13 +223,10 @@
 
   const workspaceOffsetPx = $derived(8 + (showSidebar ? 256 : 0));
 
-  const canGoBack = $derived(canGoBackIndex(historyIndex));
-  const canGoForward = $derived(canGoForwardIndex(historyIndex, historyStack.length));
-
   const titleBarTabs = $derived.by((): TitleBarTab[] => {
-    const types = snapshot?.object_types ?? [];
-    const objs = snapshot?.objects ?? [];
-    return openTabs.map((tab) => {
+    const types = workspace.snapshot?.object_types ?? [];
+    const objs = workspace.snapshot?.objects ?? [];
+    return workspace.openTabs.map((tab) => {
       if (tab.kind === "collection") {
         const type = tab.typeId ? types.find((t) => t.id === tab.typeId) ?? null : null;
         return {
@@ -329,7 +240,7 @@
       const obj = objs.find((o) => o.id === tab.objectId);
       const type = obj ? types.find((t) => t.id === obj.type_id) ?? null : null;
       const liveTitle =
-        tab.objectId === selectedObjectId ? titleDraft || obj?.title || "Untitled" : obj?.title || "Untitled";
+        tab.objectId === workspace.selectedObjectId ? workspace.titleDraft || obj?.title || "Untitled" : obj?.title || "Untitled";
       return {
         id: tab.id,
         title: liveTitle,
@@ -340,48 +251,6 @@
     });
   });
 
-  function ensureTab(entry: NavEntry) {
-    const res = addTabIfMissing(openTabs, entry);
-    openTabs = res.tabs;
-    activeTabId = res.tabId;
-  }
-
-  async function handleSelectTab(tabId: string) {
-    const target = openTabs.find((t) => t.id === tabId);
-    if (!target) return;
-    if (target.id === activeTabId) return;
-    if (target.kind === "object") {
-      await selectObject(target.objectId);
-    } else {
-      await openCollection(target.typeId);
-    }
-  }
-
-  async function handleCloseTab(tabId: string) {
-    if (openTabs.length <= 1) return;
-    const wasActive = activeTabId === tabId;
-    const res = removeTab(openTabs, tabId);
-    if (res.tabs === openTabs) return;
-    openTabs = res.tabs;
-    if (wasActive && res.fallback) {
-      if (res.fallback.kind === "object") {
-        await selectObject(res.fallback.objectId);
-      } else {
-        await openCollection(res.fallback.typeId);
-      }
-    }
-  }
-
-  function removeObjectFromTabs(objectId: string) {
-    const id = `obj:${objectId}`;
-    const next = removeObjectTabFromList(openTabs, objectId);
-    if (next === openTabs) return;
-    openTabs = next;
-    if (activeTabId === id) {
-      activeTabId = null;
-    }
-  }
-
   function closeMenus() {
     showMoreMenu = false;
     showAddTabMenu = false;
@@ -390,175 +259,24 @@
     showIconPicker = false;
   }
 
-  function showError(err: unknown) {
-    errorBanner = err instanceof Error ? err.message : String(err);
-  }
-
-  function pushHistory(entry: NavEntry) {
-    const res = pushHistoryEntry(historyStack, historyIndex, entry);
-    if (res.stack === historyStack) return;
-    historyStack = res.stack;
-    historyIndex = res.index;
-  }
-
   async function flushPendingEdits() {
-    if (titleSaveTimer) {
-      clearTimeout(titleSaveTimer);
-      titleSaveTimer = null;
-      if (selectedObjectId) {
-        await persistTitle(selectedObjectId, titleDraft);
-      }
-    }
-    if (blockEditorRef && viewMode.kind === "object") {
+    await workspace.flushPendingTitle();
+    if (blockEditorRef && workspace.viewMode.kind === "object") {
       await blockEditorRef.flush();
     }
-    if (boardViewRef && viewMode.kind === "object") {
+    if (boardViewRef && workspace.viewMode.kind === "object") {
       await boardViewRef.flush();
     }
   }
 
-  async function loadCollectionData(typeId: string | null) {
-    if (!snapshot) return;
-    try {
-      const [items, views] = await Promise.all([
-        listObjectsWithProperties(snapshot.active_space_id, typeId),
-        listViews(snapshot.active_space_id, typeId),
-      ]);
-      collectionItems = items;
-      collectionViews = views;
-    } catch (err) {
-      showError(err);
-    }
-  }
-
-  async function openCollection(typeId: string | null, recordHistory = true) {
-    await flushPendingEdits();
-    closeMenus();
-    activeTypeFilter = typeId;
-    const entry: NavEntry = { kind: "collection", typeId };
-    viewMode = entry;
-    ensureTab(entry);
-    if (recordHistory) pushHistory(entry);
-    await loadCollectionData(typeId);
-  }
-
-  async function handleSetTypeFilter(typeId: string | null) {
-    activeTypeFilter = typeId;
-    if (viewMode.kind === "collection") {
-      await openCollection(typeId, false);
-    }
-  }
-
-  async function selectObject(objectId: string | null, recordHistory = true) {
-    await flushPendingEdits();
-    closeMenus();
-    diskConflict = null;
-    selectedObjectId = objectId;
-    if (!objectId) {
-      activeObjectDetail = null;
-      backlinks = [];
-      titleDraft = "";
-      return;
-    }
-    const entry: NavEntry = { kind: "object", objectId };
-    viewMode = entry;
-    ensureTab(entry);
-    if (recordHistory) pushHistory(entry);
-
-    try {
-      const [detail, incoming] = await Promise.all([
-        getObjectDetail(objectId),
-        getObjectBacklinks(objectId),
-      ]);
-      if (selectedObjectId === objectId) {
-        activeObjectDetail = detail;
-        backlinks = incoming;
-        titleDraft = detail.object.title;
-        if (detail.object.file_rel_path && isLinkedSpace) {
-          void checkObjectDiskStatus(objectId)
-            .then((st) => {
-              if (selectedObjectId !== objectId) return;
-              if (st.status === "modified") {
-                diskConflict = {
-                  objectId,
-                  kind: "modified",
-                  message: "This file changed on disk outside karsabase.",
-                };
-              } else if (st.status === "missing") {
-                diskConflict = {
-                  objectId,
-                  kind: "modified",
-                  message: "This file is missing on disk. Click Refresh in the sidebar to sync.",
-                };
-              }
-            })
-            .catch(() => {
-              // ignore non-critical background check error
-            });
-        }
-      }
-    } catch (err) {
-      showError(err);
-    }
-  }
-
-  async function navigateHistory(delta: -1 | 1) {
-    const nextIdx = historyIndex + delta;
-    if (nextIdx < 0 || nextIdx >= historyStack.length) return;
-    historyIndex = nextIdx;
-    const target = historyStack[nextIdx];
-    if (target.kind === "object") {
-      await selectObject(target.objectId, false);
-    } else {
-      await openCollection(target.typeId, false);
-    }
-  }
-
-  async function refreshSnapshot(
-    preferredObjectId?: string | null,
-    targetSpaceId?: string | null
-  ) {
-    const data = await loadWorkspaceSnapshot(targetSpaceId);
-    snapshot = data;
-    activeTypeFilter = null;
-    const targetId =
-      preferredObjectId !== undefined
-        ? preferredObjectId
-        : selectedObjectId && data.objects.some((o) => o.id === selectedObjectId)
-          ? selectedObjectId
-          : data.objects[0]?.id ?? null;
-    if (targetId) {
-      await selectObject(targetId, true);
-    } else {
-      await openCollection(null, true);
-    }
-  }
-
-  async function handleSwitchSpace(spaceId: string) {
-    if (snapshot?.active_space_id === spaceId) return;
-    await flushPendingEdits();
-    historyStack = [];
-    historyIndex = -1;
-    openTabs = [];
-    activeTabId = null;
-    selectedObjectId = null;
-    activeObjectDetail = null;
-    backlinks = [];
-    try {
-      await refreshSnapshot(null, spaceId);
-    } catch (err) {
-      showError(err);
-    }
-  }
-
   async function handleCreateSpace(input: CreateSpaceInput): Promise<Space | null> {
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       const created = await createSpace(input);
-      await handleSwitchSpace(created.id);
+      await workspace.handleSwitchSpace(created.id);
       return created;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return null;
     }
   }
@@ -568,7 +286,7 @@
     preferredName?: string,
     preferredIcon?: string
   ): Promise<boolean> {
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       await flushPendingEdits();
       const prepared = await prepareFolderImport(fileList);
@@ -587,12 +305,12 @@
         },
         prepared.skippedCount
       );
-      historyStack = [];
-      historyIndex = -1;
-      selectedObjectId = null;
-      activeObjectDetail = null;
-      backlinks = [];
-      await refreshSnapshot(result.first_object_id, result.space.id);
+      workspace.historyStack = [];
+      workspace.historyIndex = -1;
+      workspace.selectedObjectId = null;
+      workspace.activeObjectDetail = null;
+      workspace.backlinks = [];
+      await workspace.refreshSnapshot(result.first_object_id, result.space.id);
       const skipSuffix =
         result.skipped_count > 0 ? ` · ${result.skipped_count} skipped` : "";
       pushToast(
@@ -601,7 +319,7 @@
       );
       return true;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return false;
     }
   }
@@ -610,7 +328,7 @@
     preferredName?: string,
     preferredIcon?: string
   ): Promise<boolean> {
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       const pickedPath = await pickNativeFolder();
       if (!pickedPath) return false;
@@ -620,13 +338,13 @@
         name: preferredName,
         icon: preferredIcon,
       });
-      historyStack = [];
-      historyIndex = -1;
-      selectedObjectId = null;
-      activeObjectDetail = null;
-      backlinks = [];
-      diskConflict = null;
-      await refreshSnapshot(result.first_object_id, result.space.id);
+      workspace.historyStack = [];
+      workspace.historyIndex = -1;
+      workspace.selectedObjectId = null;
+      workspace.activeObjectDetail = null;
+      workspace.backlinks = [];
+      workspace.diskConflict = null;
+      await workspace.refreshSnapshot(result.first_object_id, result.space.id);
       const summary =
         result.added + result.updated + result.removed > 0
           ? `+${result.added} · ~${result.updated} · -${result.removed}`
@@ -638,30 +356,30 @@
       });
       return true;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return false;
     }
   }
 
   async function handleSyncActiveSpace() {
-    if (!snapshot || !isLinkedSpace || isSyncingSpace) return;
-    isSyncingSpace = true;
-    errorBanner = null;
+    if (!workspace.snapshot || !workspace.isLinkedSpace || workspace.isSyncingSpace) return;
+    workspace.isSyncingSpace = true;
+    workspace.errorBanner = null;
     try {
-      if (!diskConflict) {
+      if (!workspace.diskConflict) {
         await flushPendingEdits();
       }
-      const res = await syncLinkedSpace(snapshot.active_space_id);
-      const updatedSnap = await loadWorkspaceSnapshot(snapshot.active_space_id);
-      snapshot = updatedSnap;
-      if (selectedObjectId && updatedSnap.objects.some((o) => o.id === selectedObjectId)) {
-        const fresh = await getObjectDetail(selectedObjectId);
-        activeObjectDetail = fresh;
-        titleDraft = fresh.object.title;
-        diskConflict = null;
-      } else if (selectedObjectId) {
-        diskConflict = null;
-        await selectObject(updatedSnap.objects[0]?.id ?? null, false);
+      const res = await syncLinkedSpace(workspace.snapshot.active_space_id);
+      const updatedSnap = await loadWorkspaceSnapshot(workspace.snapshot.active_space_id);
+      workspace.snapshot = updatedSnap;
+      if (workspace.selectedObjectId && updatedSnap.objects.some((o) => o.id === workspace.selectedObjectId)) {
+        const fresh = await getObjectDetail(workspace.selectedObjectId);
+        workspace.activeObjectDetail = fresh;
+        workspace.titleDraft = fresh.object.title;
+        workspace.diskConflict = null;
+      } else if (workspace.selectedObjectId) {
+        workspace.diskConflict = null;
+        await workspace.selectObject(updatedSnap.objects[0]?.id ?? null, false);
       }
       const changes = res.added + res.updated + res.removed;
       const msg =
@@ -670,90 +388,90 @@
           : `Synced folder (+${res.added} · ~${res.updated} · -${res.removed})`;
       pushToast(msg, { tone: changes === 0 ? "default" : "success", durationMs: 3200 });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     } finally {
-      isSyncingSpace = false;
+      workspace.isSyncingSpace = false;
     }
   }
 
   async function handleReloadFromDisk() {
-    if (!diskConflict) return;
-    const targetId = diskConflict.objectId;
-    errorBanner = null;
+    if (!workspace.diskConflict) return;
+    const targetId = workspace.diskConflict.objectId;
+    workspace.errorBanner = null;
     try {
       blockEditorRef?.discardPending?.();
       const fresh = await reloadObjectFromDisk(targetId);
-      if (selectedObjectId === targetId) {
-        activeObjectDetail = fresh;
-        titleDraft = fresh.object.title;
+      if (workspace.selectedObjectId === targetId) {
+        workspace.activeObjectDetail = fresh;
+        workspace.titleDraft = fresh.object.title;
       }
-      diskConflict = null;
+      workspace.diskConflict = null;
       pushToast("Reloaded latest file from disk", { tone: "success", durationMs: 2600 });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleExternalVaultChange(spaceId: string) {
-    if (!snapshot || snapshot.active_space_id !== spaceId || !isLinkedSpace) return;
-    if (isSyncingSpace) {
+    if (!workspace.snapshot || workspace.snapshot.active_space_id !== spaceId || !workspace.isLinkedSpace) return;
+    if (workspace.isSyncingSpace) {
       queuedWatcherSync = true;
       return;
     }
-    isSyncingSpace = true;
+    workspace.isSyncingSpace = true;
     try {
-      const openId = viewMode.kind === "object" ? selectedObjectId : null;
+      const openId = workspace.viewMode.kind === "object" ? workspace.selectedObjectId : null;
       const res = await syncLinkedSpace(spaceId, openId);
       const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (snapshot?.active_space_id !== spaceId) return;
-      snapshot = updatedSnap;
+      if (workspace.snapshot?.active_space_id !== spaceId) return;
+      workspace.snapshot = updatedSnap;
 
       if (openId) {
         const disk = await checkObjectDiskStatus(openId).catch(() => null);
-        if (selectedObjectId === openId && disk) {
+        if (workspace.selectedObjectId === openId && disk) {
           const isEditorDirty = Boolean(blockEditorRef?.isDirty?.());
           if (disk.status === "modified") {
-            if (!isEditorDirty && !diskConflict) {
+            if (!isEditorDirty && !workspace.diskConflict) {
               const fresh = await reloadObjectFromDisk(openId);
-              if (selectedObjectId === openId) {
-                activeObjectDetail = fresh;
-                titleDraft = fresh.object.title;
+              if (workspace.selectedObjectId === openId) {
+                workspace.activeObjectDetail = fresh;
+                workspace.titleDraft = fresh.object.title;
               }
               pushToast(`Updated "${fresh.object.title || "Untitled"}" from disk`, {
                 durationMs: 2600,
               });
             } else {
-              diskConflict = {
+              workspace.diskConflict = {
                 objectId: openId,
                 kind: isEditorDirty ? "conflict" : "modified",
                 message: isEditorDirty
                   ? "This file changed on disk while you have unsaved edits."
                   : "This file changed on disk outside karsabase.",
-                pendingBlocks: diskConflict?.pendingBlocks,
+                pendingBlocks: workspace.diskConflict?.pendingBlocks,
               };
             }
           } else if (disk.status === "missing") {
-            if (isEditorDirty || diskConflict) {
-              diskConflict = {
+            if (isEditorDirty || workspace.diskConflict) {
+              workspace.diskConflict = {
                 objectId: openId,
                 kind: "modified",
                 message: "This file was removed or moved on disk.",
-                pendingBlocks: diskConflict?.pendingBlocks,
+                pendingBlocks: workspace.diskConflict?.pendingBlocks,
               };
             } else {
               await syncLinkedSpace(spaceId, null);
               const cleanSnap = await loadWorkspaceSnapshot(spaceId);
-              if (snapshot?.active_space_id === spaceId) {
-                snapshot = cleanSnap;
-                diskConflict = null;
-                await selectObject(cleanSnap.objects[0]?.id ?? null, false);
+              if (workspace.snapshot?.active_space_id === spaceId) {
+                workspace.snapshot = cleanSnap;
+                workspace.diskConflict = null;
+                await workspace.selectObject(cleanSnap.objects[0]?.id ?? null, false);
                 pushToast("Open file was removed on disk", { durationMs: 3000 });
               }
             }
           }
         }
-      } else if (viewMode.kind === "collection") {
-        await loadCollectionData(viewMode.typeId);
+      } else if (workspace.viewMode.kind === "collection") {
+        await workspace.loadCollectionData(workspace.viewMode.typeId);
       }
 
       const delta = res.added + res.updated + res.removed;
@@ -765,7 +483,7 @@
     } catch {
       // avoid spamming modal errors for transient background watcher ticks
     } finally {
-      isSyncingSpace = false;
+      workspace.isSyncingSpace = false;
       if (queuedWatcherSync) {
         queuedWatcherSync = false;
         void handleExternalVaultChange(spaceId);
@@ -774,11 +492,11 @@
   }
 
   async function handleOverwriteDisk() {
-    if (!diskConflict?.pendingBlocks) return;
-    const targetId = diskConflict.objectId;
-    const blocksToWrite = diskConflict.pendingBlocks;
-    errorBanner = null;
-    beginSaving();
+    if (!workspace.diskConflict?.pendingBlocks) return;
+    const targetId = workspace.diskConflict.objectId;
+    const blocksToWrite = workspace.diskConflict.pendingBlocks;
+    workspace.errorBanner = null;
+    workspace.beginSaving();
     let ok = false;
     try {
       const saved = await saveObjectBlocks({
@@ -787,98 +505,98 @@
         force_overwrite: true,
       });
       ok = true;
-      if (activeObjectDetail?.object.id === targetId) {
-        activeObjectDetail = { ...activeObjectDetail, blocks: saved };
+      if (workspace.activeObjectDetail?.object.id === targetId) {
+        workspace.activeObjectDetail = { ...workspace.activeObjectDetail, blocks: saved };
       }
-      diskConflict = null;
+      workspace.diskConflict = null;
       pushToast("Overwrote file on disk with your version", { tone: "success", durationMs: 2600 });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     } finally {
-      finishSaving(ok);
+      workspace.finishSaving(ok);
     }
   }
 
   async function handleCopyRelativePathById(objectId: string) {
-    const rel = snapshot?.objects.find((o) => o.id === objectId)?.file_rel_path;
+    const rel = workspace.snapshot?.objects.find((o) => o.id === objectId)?.file_rel_path;
     if (!rel) return;
     showMoreMenu = false;
     try {
       await navigator.clipboard.writeText(rel);
       pushToast(`Copied "${rel}"`, { tone: "success", durationMs: 2200 });
     } catch {
-      showError(`Could not copy path: ${rel}`);
+      workspace.showError(`Could not copy path: ${rel}`);
     }
   }
 
   async function handleCopyRelativePath() {
-    if (!selectedObjectId) return;
-    await handleCopyRelativePathById(selectedObjectId);
+    if (!workspace.selectedObjectId) return;
+    await handleCopyRelativePathById(workspace.selectedObjectId);
   }
 
   async function handleDeleteSpace(spaceId: string) {
-    errorBanner = null;
-    const target = snapshot?.spaces.find((s) => s.id === spaceId);
+    workspace.errorBanner = null;
+    const target = workspace.snapshot?.spaces.find((s) => s.id === spaceId);
     try {
       await deleteSpace(spaceId);
       const nextSpaceId =
-        snapshot?.active_space_id === spaceId ? null : snapshot?.active_space_id;
+        workspace.snapshot?.active_space_id === spaceId ? null : workspace.snapshot?.active_space_id;
       const updated = await loadWorkspaceSnapshot(nextSpaceId);
-      snapshot = updated;
+      workspace.snapshot = updated;
       if (target?.source_kind === "folder") {
         pushToast(`Unlinked "${target.name}" (files untouched on disk)`, { durationMs: 3600 });
       }
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleOpenArchive() {
-    if (!snapshot) return;
-    errorBanner = null;
+    if (!workspace.snapshot) return;
+    workspace.errorBanner = null;
     try {
-      archivedItems = await listArchivedObjects(snapshot.active_space_id);
+      archivedItems = await listArchivedObjects(workspace.snapshot.active_space_id);
       showArchiveModal = true;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleRestoreArchived(objectId: string) {
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       const restored = await archiveObject(objectId, false);
       archivedItems = archivedItems.filter((item) => item.id !== objectId);
-      if (snapshot) {
-        snapshot = {
-          ...snapshot,
-          objects: [restored, ...snapshot.objects],
+      if (workspace.snapshot) {
+        workspace.snapshot = {
+          ...workspace.snapshot,
+          objects: [restored, ...workspace.snapshot.objects],
         };
       }
-      if (viewMode.kind === "collection") {
-        await loadCollectionData(viewMode.typeId);
+      if (workspace.viewMode.kind === "collection") {
+        await workspace.loadCollectionData(workspace.viewMode.typeId);
       }
       pushToast(`Restored "${restored.title || "Untitled"}"`, { tone: "success" });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleDeleteArchived(objectId: string) {
-    errorBanner = null;
+    workspace.errorBanner = null;
     const deletedTitle =
       archivedItems.find((item) => item.id === objectId)?.title || "Untitled";
     try {
       await deleteObject(objectId);
       archivedItems = archivedItems.filter((item) => item.id !== objectId);
       pushToast(
-        isLinkedSpace
+        workspace.isLinkedSpace
           ? `Moved "${deletedTitle}" to Recycle Bin`
           : `Deleted "${deletedTitle}"`,
         { tone: "danger" }
       );
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
@@ -894,9 +612,9 @@
       showSettingsModal = false;
       showAddTabMenu = !showAddTabMenu;
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "w") {
-      if (activeTabId && openTabs.length > 1) {
+      if (workspace.activeTabId && workspace.openTabs.length > 1) {
         e.preventDefault();
-        void handleCloseTab(activeTabId);
+        void workspace.handleCloseTab(workspace.activeTabId);
       }
     } else if ((e.ctrlKey || e.metaKey) && e.key === ",") {
       e.preventDefault();
@@ -916,7 +634,7 @@
     window.addEventListener("keydown", handleGlobalKeydown);
     void initSettings();
     void checkForAppUpdate();
-    void refreshSnapshot().catch(showError);
+    void workspace.refreshSnapshot().catch((err) => workspace.showError(err));
     void listenVaultFsChanged((payload) => {
       void handleExternalVaultChange(payload.space_id);
     }).then((unlisten) => {
@@ -963,21 +681,21 @@
       }
       if (next === lastDbDataVersion) return;
       lastDbDataVersion = next;
-      const spaceId = snapshot?.active_space_id;
+      const spaceId = workspace.snapshot?.active_space_id;
       if (!spaceId) return;
       const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (snapshot?.active_space_id !== spaceId) return;
-      snapshot = updatedSnap;
-      if (viewMode.kind === "object" && selectedObjectId) {
-        if (isBoardObject) {
+      if (workspace.snapshot?.active_space_id !== spaceId) return;
+      workspace.snapshot = updatedSnap;
+      if (workspace.viewMode.kind === "object" && workspace.selectedObjectId) {
+        if (workspace.isBoardObject) {
           if (!boardViewRef?.isDirty?.()) {
             await boardViewRef?.reload?.();
           }
         } else if (!blockEditorRef?.isDirty?.()) {
-          const fresh = await getObjectDetail(selectedObjectId).catch(() => null);
-          if (fresh && selectedObjectId === fresh.object.id) {
-            activeObjectDetail = fresh;
-            titleDraft = fresh.object.title;
+          const fresh = await getObjectDetail(workspace.selectedObjectId).catch(() => null);
+          if (fresh && workspace.selectedObjectId === fresh.object.id) {
+            workspace.activeObjectDetail = fresh;
+            workspace.titleDraft = fresh.object.title;
           }
         }
       }
@@ -987,13 +705,13 @@
   }
 
   async function handleLocalApiDataChange(spaceId: string, objectId: string) {
-    if (!snapshot || snapshot.active_space_id !== spaceId) return;
+    if (!workspace.snapshot || workspace.snapshot.active_space_id !== spaceId) return;
     try {
       const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (snapshot?.active_space_id !== spaceId) return;
-      snapshot = updatedSnap;
-      if (viewMode.kind === "object" && selectedObjectId === objectId) {
-        if (isBoardObject) {
+      if (workspace.snapshot?.active_space_id !== spaceId) return;
+      workspace.snapshot = updatedSnap;
+      if (workspace.viewMode.kind === "object" && workspace.selectedObjectId === objectId) {
+        if (workspace.isBoardObject) {
           if (!boardViewRef?.isDirty?.()) {
             await boardViewRef?.reload?.();
           }
@@ -1001,9 +719,9 @@
           const isEditorDirty = Boolean(blockEditorRef?.isDirty?.());
           if (!isEditorDirty) {
             const fresh = await getObjectDetail(objectId).catch(() => null);
-            if (fresh && selectedObjectId === objectId) {
-              activeObjectDetail = fresh;
-              titleDraft = fresh.object.title;
+            if (fresh && workspace.selectedObjectId === objectId) {
+              workspace.activeObjectDetail = fresh;
+              workspace.titleDraft = fresh.object.title;
             }
           }
         }
@@ -1039,8 +757,7 @@
       watchedSpaceId = null;
       void unwatchLinkedSpace().catch(() => {});
     }
-    if (titleSaveTimer) clearTimeout(titleSaveTimer);
-    if (saveStatusTimer) clearTimeout(saveStatusTimer);
+    workspace.dispose();
     disposeToasts();
   });
 
@@ -1049,12 +766,12 @@
     initialProp?: { propertyId: string; valueJson: string },
     folderPath?: string
   ) {
-    if (!snapshot) return;
-    errorBanner = null;
+    if (!workspace.snapshot) return;
+    workspace.errorBanner = null;
     try {
       await flushPendingEdits();
       const created = await createObject({
-        space_id: snapshot.active_space_id,
+        space_id: workspace.snapshot.active_space_id,
         type_id: typeId,
         title: "",
         folder_path: folderPath,
@@ -1070,127 +787,66 @@
       const nextFolders = created.object.folder_path
         ? Array.from(
             new Set([
-              ...snapshot.folders,
+              ...workspace.snapshot.folders,
               ...collectAncestorFolderPaths(created.object.folder_path),
             ])
           ).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
-        : snapshot.folders;
-      snapshot = {
-        ...snapshot,
-        objects: [created.object, ...snapshot.objects],
+        : workspace.snapshot.folders;
+      workspace.snapshot = {
+        ...workspace.snapshot,
+        objects: [created.object, ...workspace.snapshot.objects],
         folders: nextFolders,
       };
-      if (activeTypeFilter && activeTypeFilter !== typeId) {
-        activeTypeFilter = typeId;
+      if (workspace.activeTypeFilter && workspace.activeTypeFilter !== typeId) {
+        workspace.activeTypeFilter = typeId;
       }
-      selectedObjectId = created.object.id;
-      activeObjectDetail = created;
-      backlinks = [];
-      titleDraft = created.object.title;
+      workspace.selectedObjectId = created.object.id;
+      workspace.activeObjectDetail = created;
+      workspace.backlinks = [];
+      workspace.titleDraft = created.object.title;
       closeMenus();
 
       const entry: NavEntry = { kind: "object", objectId: created.object.id };
-      viewMode = entry;
-      ensureTab(entry);
-      pushHistory(entry);
+      workspace.viewMode = entry;
+      workspace.ensureTab(entry);
+      workspace.pushHistory(entry);
 
       await tick();
       titleInputEl?.focus();
     } catch (err) {
-      showError(err);
-    }
-  }
-
-  async function persistTitle(objectId: string, nextTitle: string) {
-    if (!snapshot) return;
-    beginSaving();
-    let ok = false;
-    try {
-      const updated = await updateObject({ id: objectId, title: nextTitle });
-      ok = true;
-      snapshot = {
-        ...snapshot,
-        objects: snapshot.objects.map((o) => (o.id === objectId ? updated : o)),
-      };
-      if (activeObjectDetail?.object.id === objectId) {
-        activeObjectDetail = { ...activeObjectDetail, object: updated };
-      }
-      collectionItems = collectionItems.map((ci) =>
-        ci.object.id === objectId ? { ...ci, object: updated } : ci
-      );
-    } catch (err) {
-      showError(err);
-    } finally {
-      finishSaving(ok);
-    }
-  }
-
-  function handleTitleInput(e: Event) {
-    const val = (e.currentTarget as HTMLInputElement).value;
-    titleDraft = val;
-    const targetId = selectedObjectId;
-    if (!targetId || !snapshot) return;
-
-    snapshot = {
-      ...snapshot,
-      objects: snapshot.objects.map((o) =>
-        o.id === targetId ? { ...o, title: val } : o
-      ),
-    };
-
-    if (titleSaveTimer) clearTimeout(titleSaveTimer);
-    titleSaveTimer = setTimeout(() => {
-      titleSaveTimer = null;
-      void persistTitle(targetId, val);
-    }, 300);
-  }
-
-  function handleTitleBlur() {
-    if (titleSaveTimer) {
-      clearTimeout(titleSaveTimer);
-      titleSaveTimer = null;
-    }
-    if (selectedObjectId) {
-      void persistTitle(selectedObjectId, titleDraft);
-    }
-  }
-
-  function handleTitleKeydown(e: KeyboardEvent) {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      (e.currentTarget as HTMLInputElement).blur();
+      workspace.showError(err);
     }
   }
 
   async function handleUpdateIcon(icon: string) {
-    if (!selectedObjectId || !snapshot) return;
+    if (!workspace.selectedObjectId || !workspace.snapshot) return;
     showIconPicker = false;
     try {
-      const updated = await updateObject({ id: selectedObjectId, icon });
-      snapshot = {
-        ...snapshot,
-        objects: snapshot.objects.map((o) => (o.id === updated.id ? updated : o)),
+      const updated = await updateObject({ id: workspace.selectedObjectId, icon });
+      workspace.snapshot = {
+        ...workspace.snapshot,
+        objects: workspace.snapshot.objects.map((o) => (o.id === updated.id ? updated : o)),
       };
-      if (activeObjectDetail?.object.id === updated.id) {
-        activeObjectDetail = { ...activeObjectDetail, object: updated };
+      if (workspace.activeObjectDetail?.object.id === updated.id) {
+        workspace.activeObjectDetail = { ...workspace.activeObjectDetail, object: updated };
       }
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleExportMarkdownById(objectId: string) {
-    const targetObj = snapshot?.objects.find((o) => o.id === objectId);
+    const targetObj = workspace.snapshot?.objects.find((o) => o.id === objectId);
     if (!targetObj) return;
     showMoreMenu = false;
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
-      if (objectId === selectedObjectId) {
+      if (objectId === workspace.selectedObjectId) {
         await flushPendingEdits();
       }
       const md = await exportObjectMarkdown(objectId);
       const rawTitle = (
-        objectId === selectedObjectId ? titleDraft || targetObj.title : targetObj.title
+        objectId === workspace.selectedObjectId ? workspace.titleDraft || targetObj.title : targetObj.title
       ).trim() || "untitled";
       const fileName = `${rawTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "untitled"}.md`;
       const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
@@ -1204,93 +860,93 @@
       URL.revokeObjectURL(url);
       pushToast(`Exported "${fileName}"`, { tone: "success" });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleExportMarkdown() {
-    if (!activeObjectDetail) return;
-    await handleExportMarkdownById(activeObjectDetail.object.id);
+    if (!workspace.activeObjectDetail) return;
+    await handleExportMarkdownById(workspace.activeObjectDetail.object.id);
   }
 
   async function handleImportMarkdown(file: File) {
-    if (!snapshot) return;
-    errorBanner = null;
+    if (!workspace.snapshot) return;
+    workspace.errorBanner = null;
     try {
       const markdown = await file.text();
       const title = file.name.replace(/\.(md|markdown|txt)$/i, "").trim() || "Imported Note";
       const targetTypeId =
-        activeTypeFilter ??
-        snapshot.object_types.find((t) => t.key === "page")?.id ??
-        snapshot.object_types[0]?.id;
+        workspace.activeTypeFilter ??
+        workspace.snapshot.object_types.find((t) => t.key === "page")?.id ??
+        workspace.snapshot.object_types[0]?.id;
       if (!targetTypeId) return;
 
       const imported = await importMarkdownObject({
-        space_id: snapshot.active_space_id,
+        space_id: workspace.snapshot.active_space_id,
         type_id: targetTypeId,
         title,
         markdown,
       });
 
-      snapshot = {
-        ...snapshot,
-        objects: [imported.object, ...snapshot.objects],
+      workspace.snapshot = {
+        ...workspace.snapshot,
+        objects: [imported.object, ...workspace.snapshot.objects],
       };
-      selectedObjectId = imported.object.id;
-      activeObjectDetail = imported;
-      backlinks = [];
-      titleDraft = imported.object.title;
+      workspace.selectedObjectId = imported.object.id;
+      workspace.activeObjectDetail = imported;
+      workspace.backlinks = [];
+      workspace.titleDraft = imported.object.title;
       const entry: NavEntry = { kind: "object", objectId: imported.object.id };
-      viewMode = entry;
-      pushHistory(entry);
+      workspace.viewMode = entry;
+      workspace.pushHistory(entry);
       pushToast(`Imported "${imported.object.title || "Untitled"}"`, { tone: "success" });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleChangeObjectType(newTypeId: string) {
-    if (!selectedObjectId || !snapshot) return;
-    errorBanner = null;
+    if (!workspace.selectedObjectId || !workspace.snapshot) return;
+    workspace.errorBanner = null;
     try {
       const updated = await updateObject({
-        id: selectedObjectId,
+        id: workspace.selectedObjectId,
         type_id: newTypeId,
       });
-      snapshot = {
-        ...snapshot,
-        objects: snapshot.objects.map((o) =>
+      workspace.snapshot = {
+        ...workspace.snapshot,
+        objects: workspace.snapshot.objects.map((o) =>
           o.id === updated.id ? updated : o
         ),
       };
-      if (activeObjectDetail?.object.id === updated.id) {
-        activeObjectDetail = { ...activeObjectDetail, object: updated };
+      if (workspace.activeObjectDetail?.object.id === updated.id) {
+        workspace.activeObjectDetail = { ...workspace.activeObjectDetail, object: updated };
       }
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleArchiveObjectById(id: string) {
-    if (!snapshot) return;
+    if (!workspace.snapshot) return;
     showMoreMenu = false;
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
-      const wasSelected = id === selectedObjectId;
+      const wasSelected = id === workspace.selectedObjectId;
       const archivedTitle =
-        snapshot.objects.find((o) => o.id === id)?.title || "Untitled";
+        workspace.snapshot.objects.find((o) => o.id === id)?.title || "Untitled";
       await archiveObject(id, true);
-      removeObjectFromTabs(id);
-      const remaining = snapshot.objects.filter((o) => o.id !== id);
-      snapshot = { ...snapshot, objects: remaining };
+      workspace.removeObjectFromTabs(id);
+      const remaining = workspace.snapshot.objects.filter((o) => o.id !== id);
+      workspace.snapshot = { ...workspace.snapshot, objects: remaining };
       if (wasSelected) {
-        const nextList = activeTypeFilter
-          ? remaining.filter((o) => o.type_id === activeTypeFilter)
+        const nextList = workspace.activeTypeFilter
+          ? remaining.filter((o) => o.type_id === workspace.activeTypeFilter)
           : remaining;
         if (nextList[0] ?? remaining[0]) {
-          await selectObject((nextList[0] ?? remaining[0]).id);
+          await workspace.selectObject((nextList[0] ?? remaining[0]).id);
         } else {
-          await openCollection(activeTypeFilter);
+          await workspace.openCollection(workspace.activeTypeFilter);
         }
       }
       pushToast(`Archived "${archivedTitle}"`, {
@@ -1299,67 +955,67 @@
         onAction: async () => {
           try {
             const restored = await archiveObject(id, false);
-            if (snapshot && !snapshot.objects.some((o) => o.id === restored.id)) {
-              snapshot = { ...snapshot, objects: [restored, ...snapshot.objects] };
+            if (workspace.snapshot && !workspace.snapshot.objects.some((o) => o.id === restored.id)) {
+              workspace.snapshot = { ...workspace.snapshot, objects: [restored, ...workspace.snapshot.objects] };
             }
-            await selectObject(restored.id);
+            await workspace.selectObject(restored.id);
             pushToast(`Restored "${restored.title || "Untitled"}"`, { tone: "success" });
           } catch (undoErr) {
-            showError(undoErr);
+            workspace.showError(undoErr);
           }
         },
       });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleArchiveCurrent() {
-    if (!selectedObjectId) return;
-    await handleArchiveObjectById(selectedObjectId);
+    if (!workspace.selectedObjectId) return;
+    await handleArchiveObjectById(workspace.selectedObjectId);
   }
 
   async function handleDeleteObjectById(id: string) {
-    if (!snapshot) return;
+    if (!workspace.snapshot) return;
     showMoreMenu = false;
     confirmDelete = false;
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
-      const wasSelected = id === selectedObjectId;
+      const wasSelected = id === workspace.selectedObjectId;
       const deletedTitle =
-        snapshot.objects.find((o) => o.id === id)?.title || "Untitled";
+        workspace.snapshot.objects.find((o) => o.id === id)?.title || "Untitled";
       await deleteObject(id);
-      removeObjectFromTabs(id);
-      const remaining = snapshot.objects.filter((o) => o.id !== id);
-      snapshot = { ...snapshot, objects: remaining };
+      workspace.removeObjectFromTabs(id);
+      const remaining = workspace.snapshot.objects.filter((o) => o.id !== id);
+      workspace.snapshot = { ...workspace.snapshot, objects: remaining };
       if (wasSelected) {
-        const nextList = activeTypeFilter
-          ? remaining.filter((o) => o.type_id === activeTypeFilter)
+        const nextList = workspace.activeTypeFilter
+          ? remaining.filter((o) => o.type_id === workspace.activeTypeFilter)
           : remaining;
         if (nextList[0] ?? remaining[0]) {
-          await selectObject((nextList[0] ?? remaining[0]).id);
+          await workspace.selectObject((nextList[0] ?? remaining[0]).id);
         } else {
-          await openCollection(activeTypeFilter);
+          await workspace.openCollection(workspace.activeTypeFilter);
         }
       }
       pushToast(
-        isLinkedSpace
+        workspace.isLinkedSpace
           ? `Moved "${deletedTitle}" to Recycle Bin`
           : `Deleted "${deletedTitle}"`,
         { tone: "danger" }
       );
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleDeleteCurrent() {
-    if (!selectedObjectId || !snapshot) return;
+    if (!workspace.selectedObjectId || !workspace.snapshot) return;
     if (!confirmDelete) {
       confirmDelete = true;
       return;
     }
-    await handleDeleteObjectById(selectedObjectId);
+    await handleDeleteObjectById(workspace.selectedObjectId);
   }
 
   async function handleSavePropertyForObject(
@@ -1367,8 +1023,8 @@
     propertyId: string,
     valueJson: string
   ) {
-    errorBanner = null;
-    beginSaving();
+    workspace.errorBanner = null;
+    workspace.beginSaving();
     let ok = false;
     try {
       const saved = await setPropertyValue({
@@ -1378,22 +1034,22 @@
       });
       ok = true;
 
-      if (activeObjectDetail?.object.id === objectId) {
-        const exists = activeObjectDetail.property_values.some(
+      if (workspace.activeObjectDetail?.object.id === objectId) {
+        const exists = workspace.activeObjectDetail.property_values.some(
           (pv) => pv.property_id === propertyId
         );
         const nextValues = exists
-          ? activeObjectDetail.property_values.map((pv) =>
+          ? workspace.activeObjectDetail.property_values.map((pv) =>
               pv.property_id === propertyId ? saved : pv
             )
-          : [...activeObjectDetail.property_values, saved];
-        activeObjectDetail = {
-          ...activeObjectDetail,
+          : [...workspace.activeObjectDetail.property_values, saved];
+        workspace.activeObjectDetail = {
+          ...workspace.activeObjectDetail,
           property_values: nextValues,
         };
       }
 
-      collectionItems = collectionItems.map((ci) => {
+      workspace.collectionItems = workspace.collectionItems.map((ci) => {
         if (ci.object.id !== objectId) return ci;
         const exists = ci.property_values.some(
           (pv) => pv.property_id === propertyId
@@ -1406,32 +1062,32 @@
         return { ...ci, property_values: nextValues };
       });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     } finally {
-      finishSaving(ok);
+      workspace.finishSaving(ok);
     }
   }
 
   async function handleSaveProperty(propertyId: string, valueJson: string) {
-    if (!selectedObjectId) return;
-    await handleSavePropertyForObject(selectedObjectId, propertyId, valueJson);
+    if (!workspace.selectedObjectId) return;
+    await handleSavePropertyForObject(workspace.selectedObjectId, propertyId, valueJson);
   }
 
   async function handlePromoteBoardCard(card: CardElement): Promise<ObjectSummary | null> {
-    if (!snapshot) return null;
-    errorBanner = null;
+    if (!workspace.snapshot) return null;
+    workspace.errorBanner = null;
     const noteType =
-      snapshot.object_types.find((t) => t.key === "note") ??
-      snapshot.object_types.find((t) => t.key === "page") ??
-      snapshot.object_types.find((t) => t.layout !== "board");
+      workspace.snapshot.object_types.find((t) => t.key === "note") ??
+      workspace.snapshot.object_types.find((t) => t.key === "page") ??
+      workspace.snapshot.object_types.find((t) => t.layout !== "board");
     if (!noteType) {
-      showError("No Note or Page object type found in this space.");
+      workspace.showError("No Note or Page object type found in this space.");
       return null;
     }
     try {
       const { title, blocks } = cardTextToNote(card.text);
       const created = await createObject({
-        space_id: snapshot.active_space_id,
+        space_id: workspace.snapshot.active_space_id,
         type_id: noteType.id,
         title,
       });
@@ -1444,163 +1100,163 @@
             b.block_type === "todo" ? JSON.stringify({ checked: Boolean(b.checked) }) : "{}",
         })),
       });
-      snapshot = {
-        ...snapshot,
-        objects: [created.object, ...snapshot.objects],
+      workspace.snapshot = {
+        ...workspace.snapshot,
+        objects: [created.object, ...workspace.snapshot.objects],
       };
       pushToast(`Created ${noteType.name}: ${title}`, {
         tone: "success",
         actionLabel: "Open",
-        onAction: () => selectObject(created.object.id),
+        onAction: () => workspace.selectObject(created.object.id),
       });
       return created.object;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return null;
     }
   }
 
   async function handleSaveBlocks(blocks: BlockInput[]) {
-    const objectId = activeObjectDetail?.object.id;
+    const objectId = workspace.activeObjectDetail?.object.id;
     if (!objectId) return;
-    errorBanner = null;
-    beginSaving();
+    workspace.errorBanner = null;
+    workspace.beginSaving();
     let ok = false;
     try {
       const saved = await saveObjectBlocks({ object_id: objectId, blocks });
       ok = true;
-      if (activeObjectDetail?.object.id === objectId) {
-        activeObjectDetail = { ...activeObjectDetail, blocks: saved };
+      if (workspace.activeObjectDetail?.object.id === objectId) {
+        workspace.activeObjectDetail = { ...workspace.activeObjectDetail, blocks: saved };
       }
-      if (diskConflict?.objectId === objectId) {
-        diskConflict = null;
+      if (workspace.diskConflict?.objectId === objectId) {
+        workspace.diskConflict = null;
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes("CONFLICT:")) {
-        diskConflict = {
+        workspace.diskConflict = {
           objectId,
           kind: "conflict",
           message: "File changed on disk outside karsabase. Changes were not overwritten.",
           pendingBlocks: blocks,
         };
       } else {
-        showError(err);
+        workspace.showError(err);
       }
     } finally {
-      finishSaving(ok);
+      workspace.finishSaving(ok);
     }
   }
 
   async function handleCreateFolder(path: string): Promise<boolean> {
-    if (!snapshot) return false;
-    errorBanner = null;
+    if (!workspace.snapshot) return false;
+    workspace.errorBanner = null;
     try {
       const normalized = await createFolder({
-        space_id: snapshot.active_space_id,
+        space_id: workspace.snapshot.active_space_id,
         path,
       });
-      const updated = await loadWorkspaceSnapshot(snapshot.active_space_id);
-      snapshot = updated;
+      const updated = await loadWorkspaceSnapshot(workspace.snapshot.active_space_id);
+      workspace.snapshot = updated;
       pushToast(`Created folder "${normalized}"`, { tone: "success" });
       return true;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return false;
     }
   }
 
   async function handleRenameFolder(oldPath: string, newPath: string): Promise<boolean> {
-    if (!snapshot) return false;
-    errorBanner = null;
+    if (!workspace.snapshot) return false;
+    workspace.errorBanner = null;
     try {
       await renameFolder({
-        space_id: snapshot.active_space_id,
+        space_id: workspace.snapshot.active_space_id,
         old_path: oldPath,
         new_path: newPath,
       });
-      const updated = await loadWorkspaceSnapshot(snapshot.active_space_id);
-      snapshot = updated;
-      if (activeObjectDetail) {
-        const fresh = updated.objects.find((o) => o.id === activeObjectDetail?.object.id);
+      const updated = await loadWorkspaceSnapshot(workspace.snapshot.active_space_id);
+      workspace.snapshot = updated;
+      if (workspace.activeObjectDetail) {
+        const fresh = updated.objects.find((o) => o.id === workspace.activeObjectDetail?.object.id);
         if (fresh) {
-          activeObjectDetail = { ...activeObjectDetail, object: fresh };
+          workspace.activeObjectDetail = { ...workspace.activeObjectDetail, object: fresh };
         }
       }
       return true;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return false;
     }
   }
 
   async function handleDeleteFolder(path: string) {
-    if (!snapshot) return;
-    errorBanner = null;
+    if (!workspace.snapshot) return;
+    workspace.errorBanner = null;
     try {
       await deleteFolder({
-        space_id: snapshot.active_space_id,
+        space_id: workspace.snapshot.active_space_id,
         path,
       });
-      const updated = await loadWorkspaceSnapshot(snapshot.active_space_id);
-      snapshot = updated;
-      if (activeObjectDetail) {
-        const fresh = updated.objects.find((o) => o.id === activeObjectDetail?.object.id);
+      const updated = await loadWorkspaceSnapshot(workspace.snapshot.active_space_id);
+      workspace.snapshot = updated;
+      if (workspace.activeObjectDetail) {
+        const fresh = updated.objects.find((o) => o.id === workspace.activeObjectDetail?.object.id);
         if (fresh) {
-          activeObjectDetail = { ...activeObjectDetail, object: fresh };
+          workspace.activeObjectDetail = { ...workspace.activeObjectDetail, object: fresh };
         }
       }
       pushToast(`Removed folder "${path}" (files kept)`, { tone: "default" });
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleMoveObjectToFolder(objectId: string, folderPath: string) {
-    if (!snapshot) return;
+    if (!workspace.snapshot) return;
     const norm = normalizeFolderPath(folderPath);
-    const existing = snapshot.objects.find((o) => o.id === objectId);
+    const existing = workspace.snapshot.objects.find((o) => o.id === objectId);
     if (!existing || normalizeFolderPath(existing.folder_path || "") === norm) return;
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       const updatedObj = await updateObject({ id: objectId, folder_path: norm });
       const nextFolders = norm
         ? Array.from(
-            new Set([...snapshot.folders, ...collectAncestorFolderPaths(norm)])
+            new Set([...workspace.snapshot.folders, ...collectAncestorFolderPaths(norm)])
           ).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
-        : snapshot.folders;
-      snapshot = {
-        ...snapshot,
-        objects: snapshot.objects.map((o) => (o.id === objectId ? updatedObj : o)),
+        : workspace.snapshot.folders;
+      workspace.snapshot = {
+        ...workspace.snapshot,
+        objects: workspace.snapshot.objects.map((o) => (o.id === objectId ? updatedObj : o)),
         folders: nextFolders,
       };
-      if (activeObjectDetail?.object.id === objectId) {
-        activeObjectDetail = { ...activeObjectDetail, object: updatedObj };
+      if (workspace.activeObjectDetail?.object.id === objectId) {
+        workspace.activeObjectDetail = { ...workspace.activeObjectDetail, object: updatedObj };
       }
       pushToast(
         norm ? `Moved to "${norm}"` : "Moved to root",
         { tone: "success", durationMs: 2200 }
       );
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 
   async function handleCreateType(
     input: CreateObjectTypeInput
   ): Promise<ObjectType | null> {
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       const created = await createObjectType(input);
-      if (snapshot) {
-        snapshot = {
-          ...snapshot,
-          object_types: [...snapshot.object_types, created],
+      if (workspace.snapshot) {
+        workspace.snapshot = {
+          ...workspace.snapshot,
+          object_types: [...workspace.snapshot.object_types, created],
         };
       }
       return created;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return null;
     }
   }
@@ -1608,14 +1264,14 @@
   async function handleCreatePropertyDef(
     input: CreatePropertyDefInput
   ): Promise<PropertyDef | null> {
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       const created = await createPropertyDef(input);
-      const updatedSnap = await loadWorkspaceSnapshot(snapshot?.active_space_id);
-      snapshot = updatedSnap;
+      const updatedSnap = await loadWorkspaceSnapshot(workspace.snapshot?.active_space_id);
+      workspace.snapshot = updatedSnap;
       return created;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return null;
     }
   }
@@ -1623,56 +1279,56 @@
   async function handleSaveView(
     input: CreateViewInput
   ): Promise<ViewDef | null> {
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       const created = await createView(input);
-      collectionViews = [...collectionViews, created];
+      workspace.collectionViews = [...workspace.collectionViews, created];
       return created;
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
       return null;
     }
   }
 
   async function handleDeleteView(viewId: string) {
-    errorBanner = null;
+    workspace.errorBanner = null;
     try {
       await deleteView(viewId);
-      collectionViews = collectionViews.filter((v) => v.id !== viewId);
+      workspace.collectionViews = workspace.collectionViews.filter((v) => v.id !== viewId);
     } catch (err) {
-      showError(err);
+      workspace.showError(err);
     }
   }
 </script>
 
 <div class="app-frame">
   <TitleBar
-    {canGoBack}
-    {canGoForward}
+    canGoBack={workspace.canGoBack}
+    canGoForward={workspace.canGoForward}
     {showSidebar}
     tabOffsetPx={workspaceOffsetPx}
     tabs={titleBarTabs}
-    {activeTabId}
-    objectTypes={snapshot?.object_types ?? []}
-    spaces={snapshot?.spaces ?? []}
-    activeSpaceId={snapshot?.active_space_id ?? ""}
+    activeTabId={workspace.activeTabId}
+    objectTypes={workspace.snapshot?.object_types ?? []}
+    spaces={workspace.snapshot?.spaces ?? []}
+    activeSpaceId={workspace.snapshot?.active_space_id ?? ""}
     addMenuOpen={showAddTabMenu}
     spacesMenuOpen={showSpacesMenu}
     onToggleSidebar={() => (showSidebar = !showSidebar)}
-    onSelectSpace={handleSwitchSpace}
+    onSelectSpace={(spaceId) => workspace.handleSwitchSpace(spaceId)}
     onCreateSpace={handleCreateSpace}
     onOpenCreateSpaceModal={() => (showCreateSpaceModal = true)}
     onOpenLinkedFolder={handleOpenLinkedFolder}
     onImportSpaceFolder={handleImportSpaceFromFolder}
     onDeleteSpace={handleDeleteSpace}
-    onNavigateBack={() => navigateHistory(-1)}
-    onNavigateForward={() => navigateHistory(1)}
+    onNavigateBack={() => workspace.navigateHistory(-1)}
+    onNavigateForward={() => workspace.navigateHistory(1)}
     onOpenSearch={() => (showCommandPalette = true)}
     onOpenSettings={() => (showSettingsModal = true)}
-    onSelectTab={handleSelectTab}
-    onCloseTab={handleCloseTab}
+    onSelectTab={(tabId) => workspace.handleSelectTab(tabId)}
+    onCloseTab={(tabId) => workspace.handleCloseTab(tabId)}
     onCreateObject={(typeId) => handleCreateObject(typeId)}
-    onOpenAllObjects={() => openCollection(null)}
+    onOpenAllObjects={() => workspace.openCollection(null)}
     onSetAddMenuOpen={(open) => (showAddTabMenu = open)}
     onSetSpacesMenuOpen={(open) => (showSpacesMenu = open)}
   />
@@ -1687,27 +1343,27 @@
   >
     <div class="panel-inner">
       <Sidebar
-        spaceId={snapshot?.active_space_id ?? ""}
-        spaceName={activeSpace?.name ?? "karsabase"}
-        objectTypes={snapshot?.object_types ?? []}
-        objects={snapshot?.objects ?? []}
-        folders={snapshot?.folders ?? []}
-        {activeTypeFilter}
-        isCollectionActive={viewMode.kind === "collection"}
-        selectedObjectId={viewMode.kind === "object" ? selectedObjectId : null}
-        {isLinkedSpace}
-        {isSyncingSpace}
+        spaceId={workspace.snapshot?.active_space_id ?? ""}
+        spaceName={workspace.activeSpace?.name ?? "karsabase"}
+        objectTypes={workspace.snapshot?.object_types ?? []}
+        objects={workspace.snapshot?.objects ?? []}
+        folders={workspace.snapshot?.folders ?? []}
+        activeTypeFilter={workspace.activeTypeFilter}
+        isCollectionActive={workspace.viewMode.kind === "collection"}
+        selectedObjectId={workspace.viewMode.kind === "object" ? workspace.selectedObjectId : null}
+        isLinkedSpace={workspace.isLinkedSpace}
+        isSyncingSpace={workspace.isSyncingSpace}
         onSyncSpace={handleSyncActiveSpace}
         availableUpdateVersion={updateState.available?.available
           ? updateState.available.latest_version
           : null}
         onOpenUpdate={openUpdateReleaseUrl}
-        onOpenCollection={(tid) => openCollection(tid)}
-        onSetTypeFilter={handleSetTypeFilter}
+        onOpenCollection={(tid) => workspace.openCollection(tid)}
+        onSetTypeFilter={(typeId) => workspace.handleSetTypeFilter(typeId)}
         onOpenArchive={handleOpenArchive}
         onOpenSettings={() => (showSettingsModal = true)}
         onImportMarkdown={handleImportMarkdown}
-        onSelectObject={(oid) => selectObject(oid)}
+        onSelectObject={(oid) => workspace.selectObject(oid)}
         onCreateObject={(tid, fp) => handleCreateObject(tid, undefined, fp)}
         onCreateFolder={handleCreateFolder}
         onRenameFolder={handleRenameFolder}
@@ -1722,28 +1378,28 @@
   </div>
 
   <main class="workspace">
-    {#if saveStatus !== "idle" || (viewMode.kind === "object" && selectedObject)}
+    {#if workspace.saveStatus !== "idle" || (workspace.viewMode.kind === "object" && workspace.selectedObject)}
       <EditorTopbar
-        isBoard={Boolean(activeObjectDetail && isBoardObject)}
-        {selectedObject}
-        {selectedType}
-        {saveStatus}
+        isBoard={Boolean(workspace.activeObjectDetail && workspace.isBoardObject)}
+        selectedObject={workspace.selectedObject}
+        selectedType={workspace.selectedType}
+        saveStatus={workspace.saveStatus}
         {showInspector}
         {showMoreMenu}
-        {isLinkedSpace}
+        isLinkedSpace={workspace.isLinkedSpace}
         {confirmDelete}
-        {titleDraft}
+        titleDraft={workspace.titleDraft}
         bind:titleInputEl
-        showObjectActions={viewMode.kind === "object" && Boolean(selectedObject)}
-        onOpenCollection={() => openCollection(selectedType?.id ?? null)}
+        showObjectActions={workspace.viewMode.kind === "object" && Boolean(workspace.selectedObject)}
+        onOpenCollection={() => workspace.openCollection(workspace.selectedType?.id ?? null)}
         onToggleInspector={() => (showInspector = !showInspector)}
         onToggleMore={() => {
           showMoreMenu = !showMoreMenu;
           confirmDelete = false;
         }}
-        onTitleInput={handleTitleInput}
-        onTitleBlur={handleTitleBlur}
-        onTitleKeydown={handleTitleKeydown}
+        onTitleInput={(e) => workspace.handleTitleInput(e)}
+        onTitleBlur={() => workspace.handleTitleBlur()}
+        onTitleKeydown={(e) => workspace.handleTitleKeydown(e)}
         onCopyRelativePath={handleCopyRelativePath}
         onExportMarkdown={handleExportMarkdown}
         onArchiveCurrent={handleArchiveCurrent}
@@ -1751,14 +1407,14 @@
       />
     {/if}
 
-    {#if diskConflict && diskConflict.objectId === selectedObjectId}
+    {#if workspace.diskConflict && workspace.diskConflict.objectId === workspace.selectedObjectId}
       <div class="conflict-banner">
-        <span class="conflict-msg">{diskConflict.message}</span>
+        <span class="conflict-msg">{workspace.diskConflict.message}</span>
         <div class="conflict-actions">
           <button type="button" class="conflict-btn primary" onclick={handleReloadFromDisk}>
             Reload from disk
           </button>
-          {#if diskConflict.kind === "conflict" && diskConflict.pendingBlocks}
+          {#if workspace.diskConflict.kind === "conflict" && workspace.diskConflict.pendingBlocks}
             <button type="button" class="conflict-btn warn" onclick={handleOverwriteDisk}>
               Overwrite disk
             </button>
@@ -1767,7 +1423,7 @@
             type="button"
             class="conflict-btn"
             aria-label="Dismiss notice"
-            onclick={() => (diskConflict = null)}
+            onclick={() => (workspace.diskConflict = null)}
           >
             <Icon name="x" size={13} />
           </button>
@@ -1775,27 +1431,27 @@
       </div>
     {/if}
 
-    {#if errorBanner}
+    {#if workspace.errorBanner}
       <div class="error-banner">
-        <span>{errorBanner}</span>
-        <button type="button" onclick={() => (errorBanner = null)}>
+        <span>{workspace.errorBanner}</span>
+        <button type="button" onclick={() => (workspace.errorBanner = null)}>
           <Icon name="x" size={14} />
         </button>
       </div>
     {/if}
 
-    {#if viewMode.kind === "collection" && snapshot}
-      {#key activeCollectionType?.id ?? "all"}
+    {#if workspace.viewMode.kind === "collection" && workspace.snapshot}
+      {#key workspace.activeCollectionType?.id ?? "all"}
         <div class="collection-fade">
           <CollectionView
-            spaceId={snapshot.active_space_id}
-            activeType={activeCollectionType}
-            objectTypes={snapshot.object_types}
-            propertyDefs={snapshot.property_defs}
-            items={collectionItems}
-            savedViews={collectionViews}
-            onOpenObject={(oid) => selectObject(oid)}
-            onSelectType={(tid) => openCollection(tid)}
+            spaceId={workspace.snapshot.active_space_id}
+            activeType={workspace.activeCollectionType}
+            objectTypes={workspace.snapshot.object_types}
+            propertyDefs={workspace.snapshot.property_defs}
+            items={workspace.collectionItems}
+            savedViews={workspace.collectionViews}
+            onOpenObject={(oid) => workspace.selectObject(oid)}
+            onSelectType={(tid) => workspace.openCollection(tid)}
             onUpdateProperty={handleSavePropertyForObject}
             onCreateObject={handleCreateObject}
             onSaveView={handleSaveView}
@@ -1803,21 +1459,21 @@
           />
         </div>
       {/key}
-    {:else if activeObjectDetail && isBoardObject}
-      {#key activeObjectDetail.object.id}
+    {:else if workspace.activeObjectDetail && workspace.isBoardObject}
+      {#key workspace.activeObjectDetail.object.id}
         <div class="collection-fade board-page">
           <BoardView
             bind:this={boardViewRef}
-            objectId={activeObjectDetail.object.id}
-            boardTitle={titleDraft || activeObjectDetail.object.title || "board"}
-            allObjects={snapshot?.objects ?? []}
-            objectTypes={snapshot?.object_types ?? []}
-            onOpenObject={(oid) => selectObject(oid)}
+            objectId={workspace.activeObjectDetail.object.id}
+            boardTitle={workspace.titleDraft || workspace.activeObjectDetail.object.title || "board"}
+            allObjects={workspace.snapshot?.objects ?? []}
+            objectTypes={workspace.snapshot?.object_types ?? []}
+            onOpenObject={(oid) => workspace.selectObject(oid)}
             onPromoteCard={handlePromoteBoardCard}
-            onSaveStart={beginSaving}
+            onSaveStart={() => workspace.beginSaving()}
             onSaveEnd={(ok, err) => {
-              finishSaving(ok);
-              if (!ok) showError(err);
+              workspace.finishSaving(ok);
+              if (!ok) workspace.showError(err);
             }}
           />
         </div>
@@ -1830,23 +1486,23 @@
         onscroll={updateActiveHeading}
       >
         <section class="editor-canvas">
-          {#if activeObjectDetail}
-            {@const docTypeColor = typeColorForKey(selectedType?.key)}
-            {#key activeObjectDetail.object.id}
+          {#if workspace.activeObjectDetail}
+            {@const docTypeColor = typeColorForKey(workspace.selectedType?.key)}
+            {#key workspace.activeObjectDetail.object.id}
             <div class="doc-fade">
             <div class="doc-header">
               <div class="doc-meta-controls">
                 <span
                   class="doc-type-badge"
-                  title={selectedType?.name ?? "Page"}
+                  title={workspace.selectedType?.name ?? "Page"}
                   style={`background: ${docTypeColor}1a; color: ${docTypeColor}; border-color: ${docTypeColor}33;`}
                 >
                   <Icon
-                    name={iconNameForTypeKey(selectedType?.key)}
+                    name={iconNameForTypeKey(workspace.selectedType?.key)}
                     size={16}
                     color={docTypeColor}
                   />
-                  <span class="doc-type-label">{selectedType?.name ?? "Page"}</span>
+                  <span class="doc-type-label">{workspace.selectedType?.name ?? "Page"}</span>
                 </span>
               </div>
 
@@ -1855,19 +1511,19 @@
                 class="doc-title-input"
                 type="text"
                 placeholder="Untitled"
-                value={titleDraft}
-                oninput={handleTitleInput}
-                onblur={handleTitleBlur}
-                onkeydown={handleTitleKeydown}
+                value={workspace.titleDraft}
+                oninput={(e) => workspace.handleTitleInput(e)}
+                onblur={() => workspace.handleTitleBlur()}
+                onkeydown={(e) => workspace.handleTitleKeydown(e)}
               />
 
               <div class="doc-inline-meta">
                 <button
                   type="button"
                   class="meta-link"
-                  onclick={() => openCollection(selectedType?.id ?? null)}
+                  onclick={() => workspace.openCollection(workspace.selectedType?.id ?? null)}
                 >
-                  {selectedType?.name ?? "Object"}
+                  {workspace.selectedType?.name ?? "Object"}
                 </button>
                 {#if inlineMetaPills.length > 0}
                   {#each inlineMetaPills as pill}
@@ -1895,16 +1551,16 @@
 
             <BlockEditor
               bind:this={blockEditorRef}
-              objectId={activeObjectDetail.object.id}
-              initialBlocks={activeObjectDetail.blocks}
-              allObjects={snapshot?.objects ?? []}
+              objectId={workspace.activeObjectDetail.object.id}
+              initialBlocks={workspace.activeObjectDetail.blocks}
+              allObjects={workspace.snapshot?.objects ?? []}
               onSaveBlocks={handleSaveBlocks}
-              onNavigateObject={(oid) => selectObject(oid)}
+              onNavigateObject={(oid) => workspace.selectObject(oid)}
               onHeadingsChange={handleHeadingsChange}
             />
             </div>
             {/key}
-          {:else if snapshot && snapshot.objects.length === 0}
+          {:else if workspace.snapshot && workspace.snapshot.objects.length === 0}
             <div class="empty-canvas">
               <h2>Workspace is empty</h2>
               <p class="doc-placeholder">
@@ -1916,7 +1572,7 @@
           {/if}
         </section>
       </div>
-      {#if activeObjectDetail && !isBoardObject && pageHeadings.length > 0}
+      {#if workspace.activeObjectDetail && !workspace.isBoardObject && pageHeadings.length > 0}
         <HeadingOutline
           headings={pageHeadings}
           activeId={activeHeadingId}
@@ -1929,23 +1585,23 @@
 
   <div
     class="panel-slot inspector-slot"
-    class:closed={!showInspector || viewMode.kind !== "object"}
-    aria-hidden={!showInspector || viewMode.kind !== "object"}
-    inert={!showInspector || viewMode.kind !== "object" ? true : undefined}
+    class:closed={!showInspector || workspace.viewMode.kind !== "object"}
+    aria-hidden={!showInspector || workspace.viewMode.kind !== "object"}
+    inert={!showInspector || workspace.viewMode.kind !== "object" ? true : undefined}
   >
     <div class="panel-inner">
       <InspectorPanel
-        spaceId={snapshot?.active_space_id ?? ""}
-        spaceName={activeSpace?.name ?? "—"}
-        objectDetail={activeObjectDetail}
-        objectTypes={snapshot?.object_types ?? []}
-        propertyDefs={snapshot?.property_defs ?? []}
-        allObjects={snapshot?.objects ?? []}
-        {backlinks}
+        spaceId={workspace.snapshot?.active_space_id ?? ""}
+        spaceName={workspace.activeSpace?.name ?? "—"}
+        objectDetail={workspace.activeObjectDetail}
+        objectTypes={workspace.snapshot?.object_types ?? []}
+        propertyDefs={workspace.snapshot?.property_defs ?? []}
+        allObjects={workspace.snapshot?.objects ?? []}
+        backlinks={workspace.backlinks}
         onChangeType={handleChangeObjectType}
         onSaveProperty={handleSaveProperty}
         onCreatePropertyDef={handleCreatePropertyDef}
-        onNavigateObject={(oid) => selectObject(oid)}
+        onNavigateObject={(oid) => workspace.selectObject(oid)}
       />
     </div>
   </div>
@@ -1953,7 +1609,7 @@
 </div>
 
 <AppOverlays
-  {snapshot}
+  snapshot={workspace.snapshot}
   {archivedItems}
   {incomingPairing}
   {settingsInitialTab}
@@ -1962,8 +1618,8 @@
   {showCreateSpaceModal}
   {showSettingsModal}
   onCloseCommandPalette={() => (showCommandPalette = false)}
-  onOpenObject={(oid) => selectObject(oid)}
-  onOpenCollection={(tid) => openCollection(tid)}
+  onOpenObject={(oid) => workspace.selectObject(oid)}
+  onOpenCollection={(tid) => workspace.openCollection(tid)}
   onCreateObject={(tid) => handleCreateObject(tid)}
   onRestoreArchived={handleRestoreArchived}
   onDeleteArchived={handleDeleteArchived}
