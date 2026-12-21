@@ -33,6 +33,7 @@
     | "space"
     | "appearance"
     | "local_api"
+    | "audit_log"
     | "shortcuts";
 
   interface Props {
@@ -421,7 +422,7 @@
   });
 
   $effect(() => {
-    if (activeTab === "local_api") {
+    if (activeTab === "audit_log") {
       untrack(() => {
         void loadAuditLog(true);
       });
@@ -511,7 +512,7 @@
 
   function buildAgentPrompt(): string {
     const addr = `http://${localApiStatus.address}`;
-    return `Connect to karsabase Local API at ${addr} (non-browser, no Origin header).\n1. POST ${addr}/v1/pair/request {"app_name":"<Your Agent Name>"}\n2. Ask me for the 6-digit code in Settings -> Local API.\n3. POST ${addr}/v1/pair/exchange {"request_id":"<id>","code":"<code>"}\n4. GET ${addr}/v1?format=compact for the compact endpoint guide. Use Authorization: Bearer <key>. For Markdown reads/writes use ?format=markdown or Content-Type: text/markdown; for small edits use PATCH edits or append_markdown.`;
+    return `Connect to karsabase AI & Integrations (Local API) at ${addr} (non-browser, no Origin header).\n1. POST ${addr}/v1/pair/request {"app_name":"<Your Agent Name>"}\n2. Ask me for the 6-digit code in Settings -> AI & Integrations.\n3. POST ${addr}/v1/pair/exchange {"request_id":"<id>","code":"<code>"}\n4. GET ${addr}/v1?format=compact for the compact endpoint guide. Use Authorization: Bearer <key>. For Markdown reads/writes use ?format=markdown or Content-Type: text/markdown; for small edits use PATCH edits or append_markdown.`;
   }
 
   function formatEpochDate(epochSecs: number | null): string {
@@ -714,11 +715,23 @@
               openKeyMenuId = null;
             }}
           >
-            <Icon name="settings" size={16} />
-            <span>Local API</span>
+            <Icon name="sparkles" size={16} />
+            <span>AI &amp; Integrations</span>
             {#if localApiStatus.pending_pairings.length > 0}
               <span class="nav-badge">{localApiStatus.pending_pairings.length}</span>
             {/if}
+          </button>
+          <button
+            type="button"
+            class="nav-item"
+            class:active={activeTab === "audit_log"}
+            onclick={() => {
+              activeTab = "audit_log";
+              openKeyMenuId = null;
+            }}
+          >
+            <Icon name="page" size={16} />
+            <span>Audit log</span>
           </button>
         </div>
       </nav>
@@ -921,14 +934,14 @@
                 class="pill-btn"
                 onclick={() => (activeTab = "local_api")}
               >
-                Local API
+                AI &amp; Integrations
               </button>
             </div>
           </section>
         {:else if activeTab === "local_api"}
           <div class="page-heading page-heading-row">
             <div>
-              <h2>Local API</h2>
+              <h2>AI &amp; Integrations</h2>
               <p class="page-desc">
                 Create keys to let apps on this computer access selected spaces.
               </p>
@@ -1275,127 +1288,128 @@
                 {/each}
               {/if}
             </div>
-
-            <div class="audit-panel">
-              <div class="audit-panel-head">
-                <div>
-                  <div class="audit-panel-title">Security audit log</div>
-                  <div class="audit-panel-desc">
-                    Recent agent, API, and pairing activity. Secrets are never stored.
-                  </div>
-                </div>
-                <div class="audit-panel-actions">
-                  <button
-                    type="button"
-                    class="secondary-btn compact"
-                    disabled={auditLogLoading}
-                    onclick={() => void loadAuditLog(true)}
-                  >
-                    {auditLogLoading ? "Refreshing..." : "Refresh"}
-                  </button>
-                  <button
-                    type="button"
-                    class="secondary-btn compact"
-                    onclick={() => void handleExportAuditLog("json")}
-                  >
-                    Export JSON
-                  </button>
-                  <button
-                    type="button"
-                    class="secondary-btn compact"
-                    onclick={() => void handleExportAuditLog("csv")}
-                  >
-                    Export CSV
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost-btn compact"
-                    disabled={auditLog.length === 0}
-                    onclick={() => void handleClearAuditLog()}
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-              <div class="audit-toolbar">
-                <select
-                  class="select-input audit-filter-select"
-                  value={auditActionFilter}
-                  aria-label="Filter audit log by action"
-                  onchange={(e) => {
-                    auditActionFilter = (e.currentTarget as HTMLSelectElement).value;
-                    void loadAuditLog(true);
-                  }}
-                >
-                  <option value="">All actions</option>
-                  <option value="auth.">Auth failures</option>
-                  <option value="pairing.">Pairing</option>
-                  <option value="apikey.">API keys</option>
-                  <option value="agent.">Agent connections</option>
-                  <option value="local_api.">Local API</option>
-                  <option value="doc.">Documents</option>
-                  <option value="board.">Boards</option>
-                  <option value="object.">Object deletes</option>
-                </select>
-                <select
-                  class="select-input audit-filter-select"
-                  value={auditResultFilter}
-                  aria-label="Filter audit log by result"
-                  onchange={(e) => {
-                    auditResultFilter = (e.currentTarget as HTMLSelectElement).value;
-                    void loadAuditLog(true);
-                  }}
-                >
-                  <option value="">All results</option>
-                  <option value="ok">ok</option>
-                  <option value="denied">denied</option>
-                  <option value="error">error</option>
-                </select>
-              </div>
-              {#if auditLogError}
-                <div class="api-error">{auditLogError}</div>
-              {/if}
-              {#if auditLog.length === 0}
-                <div class="keys-empty">No audit entries yet.</div>
-              {:else}
-                <div class="audit-list">
-                  {#each auditLog as entry (entry.id)}
-                    {@const reason = formatAuditDetail(entry)}
-                    <div class="audit-row">
-                      <span class="audit-time">{formatAuditTime(entry.ts)}</span>
-                      <span class="audit-actor">
-                        {entry.actor_name || entry.actor_kind}
-                      </span>
-                      <code class="audit-action">{entry.action}</code>
-                      <span
-                        class="audit-result"
-                        class:ok={entry.result === "ok"}
-                        class:denied={entry.result === "denied"}
-                        class:error={entry.result === "error"}
-                      >
-                        {entry.result}
-                      </span>
-                      <span class="audit-target" title={reason}>
-                        {entry.object_id ?? entry.space_id ?? "—"}{#if reason}
-                          · {reason}{/if}
-                      </span>
-                    </div>
-                  {/each}
-                </div>
-                {#if auditHasMore}
-                  <div class="audit-footer">
-                    <button
-                      type="button"
-                      class="secondary-btn compact"
-                      disabled={auditLoadingMore}
-                      onclick={() => void loadAuditLog(false)}
-                    >
-                      {auditLoadingMore ? "Loading..." : "Load more"}
-                    </button>
-                  </div>
-                {/if}
-              {/if}
+          </section>
+        {:else if activeTab === "audit_log"}
+          <div class="page-heading page-heading-row">
+            <div>
+              <h2>Audit log</h2>
+              <p class="page-desc">
+                Recent agent, API, and pairing activity. Secrets are never stored.
+              </p>
             </div>
+            <div class="audit-panel-actions">
+              <button
+                type="button"
+                class="secondary-btn compact"
+                disabled={auditLogLoading}
+                onclick={() => void loadAuditLog(true)}
+              >
+                {auditLogLoading ? "Refreshing..." : "Refresh"}
+              </button>
+              <button
+                type="button"
+                class="secondary-btn compact"
+                onclick={() => void handleExportAuditLog("json")}
+              >
+                Export JSON
+              </button>
+              <button
+                type="button"
+                class="secondary-btn compact"
+                onclick={() => void handleExportAuditLog("csv")}
+              >
+                Export CSV
+              </button>
+              <button
+                type="button"
+                class="ghost-btn compact"
+                disabled={auditLog.length === 0}
+                onclick={() => void handleClearAuditLog()}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <section class="section">
+            <div class="audit-toolbar">
+              <select
+                class="select-input audit-filter-select"
+                value={auditActionFilter}
+                aria-label="Filter audit log by action"
+                onchange={(e) => {
+                  auditActionFilter = (e.currentTarget as HTMLSelectElement).value;
+                  void loadAuditLog(true);
+                }}
+              >
+                <option value="">All actions</option>
+                <option value="auth.">Auth failures</option>
+                <option value="pairing.">Pairing</option>
+                <option value="apikey.">API keys</option>
+                <option value="agent.">Agent connections</option>
+                <option value="local_api.">Local API</option>
+                <option value="doc.">Documents</option>
+                <option value="board.">Boards</option>
+                <option value="object.">Object deletes</option>
+              </select>
+              <select
+                class="select-input audit-filter-select"
+                value={auditResultFilter}
+                aria-label="Filter audit log by result"
+                onchange={(e) => {
+                  auditResultFilter = (e.currentTarget as HTMLSelectElement).value;
+                  void loadAuditLog(true);
+                }}
+              >
+                <option value="">All results</option>
+                <option value="ok">ok</option>
+                <option value="denied">denied</option>
+                <option value="error">error</option>
+              </select>
+            </div>
+            {#if auditLogError}
+              <div class="api-error">{auditLogError}</div>
+            {/if}
+            {#if auditLog.length === 0}
+              <div class="keys-empty">No audit entries yet.</div>
+            {:else}
+              <div class="audit-list">
+                {#each auditLog as entry (entry.id)}
+                  {@const reason = formatAuditDetail(entry)}
+                  <div class="audit-row">
+                    <span class="audit-time">{formatAuditTime(entry.ts)}</span>
+                    <span class="audit-actor">
+                      {entry.actor_name || entry.actor_kind}
+                    </span>
+                    <code class="audit-action">{entry.action}</code>
+                    <span
+                      class="audit-result"
+                      class:ok={entry.result === "ok"}
+                      class:denied={entry.result === "denied"}
+                      class:error={entry.result === "error"}
+                    >
+                      {entry.result}
+                    </span>
+                    <span class="audit-target" title={reason}>
+                      {entry.object_id ?? entry.space_id ?? "—"}{#if reason}
+                        · {reason}{/if}
+                    </span>
+                  </div>
+                {/each}
+              </div>
+              {#if auditHasMore}
+                <div class="audit-footer">
+                  <button
+                    type="button"
+                    class="secondary-btn compact"
+                    disabled={auditLoadingMore}
+                    onclick={() => void loadAuditLog(false)}
+                  >
+                    {auditLoadingMore ? "Loading..." : "Load more"}
+                  </button>
+                </div>
+              {/if}
+            {/if}
           </section>
         {:else}
           <div class="page-heading">
