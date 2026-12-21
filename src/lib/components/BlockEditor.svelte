@@ -1,11 +1,29 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import CodeBlock from "./CodeBlock.svelte";
   import ImageBlock from "./ImageBlock.svelte";
   import MermaidBlock from "./MermaidBlock.svelte";
   import SlashMenu, { type SlashMenuItem } from "./SlashMenu.svelte";
   import MentionMenu from "./MentionMenu.svelte";
+  import InlineMarkdown from "./InlineMarkdown.svelte";
+  import {
+    createEmptyBlock,
+    detectTriggerInValue,
+    getNumberedIndex,
+    initBlocks,
+    placeholderFor,
+    serializeBlocks,
+    stripTriggerText,
+    type EditableBlock,
+    type TriggerState,
+  } from "$lib/blocks/editable";
+  import {
+    appendTableColumn as appendTableColumnData,
+    appendTableRow as appendTableRowData,
+    removeTableColumn as removeTableColumnData,
+    removeTableRow as removeTableRowData,
+  } from "$lib/blocks/table";
   import type { HeadingOutlineItem } from "./HeadingOutline.svelte";
   import {
     normalizeCodeLanguage,
@@ -19,10 +37,6 @@
     attachImageBytes,
     hasInlineMarkdown,
     isImageFileName,
-    parseBlockProps,
-    parseBlockSpans,
-    parseInlineMarkdown,
-    parseTableProps,
     pickNativeImageFile,
     type Block,
     type BlockInput,
@@ -42,31 +56,6 @@
     onHeadingsChange?: (headings: HeadingOutlineItem[]) => void;
   }
 
-  interface EditableBlock {
-    id: string;
-    block_type: BlockType;
-    text: string;
-    mentions: MentionSpan[];
-    checked: boolean;
-    language: string;
-    isTerminal: boolean;
-    codeTitle: string;
-    headers: string[];
-    rows: string[][];
-    imageAttachmentId: string;
-    imageSrc: string;
-    imageAlt: string;
-    imageFileName: string;
-  }
-
-  interface TriggerState {
-    blockIndex: number;
-    kind: "slash" | "mention";
-    query: string;
-    startOffset: number;
-    endOffset: number;
-  }
-
   let {
     objectId,
     initialBlocks,
@@ -77,98 +66,8 @@
     onHeadingsChange,
   }: Props = $props();
 
-  const VALID_BLOCK_TYPES = new Set<string>(BLOCK_TYPE_META.map((m) => m.id));
-
-  function makeBlockId(): string {
-    if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
-      return `blk-${crypto.randomUUID()}`;
-    }
-    return `blk-${Math.random().toString(36).slice(2, 10)}`;
-  }
-
-  function toEditableBlock(b: Block): EditableBlock {
-    const spans = parseBlockSpans(b.content_json);
-    const props = parseBlockProps(b.props_json);
-    let text = "";
-    const mentions: MentionSpan[] = [];
-
-    for (const span of spans) {
-      if ("type" in span && span.type === "mention") {
-        mentions.push({ ...span });
-      } else if ("text" in span) {
-        text += span.text;
-      }
-    }
-
-    const blockType: BlockType = VALID_BLOCK_TYPES.has(b.block_type)
-      ? (b.block_type as BlockType)
-      : "paragraph";
-
-    const tableData =
-      blockType === "table" ? parseTableProps(props) : { headers: [], rows: [] };
-    const codeProps = parseCodeProps(props);
-
-    return {
-      id: b.id,
-      block_type: blockType,
-      text,
-      mentions,
-      checked: props.checked === true,
-      language: codeProps.language,
-      isTerminal: codeProps.isTerminal,
-      codeTitle: codeProps.title,
-      headers: tableData.headers,
-      rows: tableData.rows,
-      imageAttachmentId:
-        typeof props.attachmentId === "string" ? props.attachmentId : "",
-      imageSrc: typeof props.src === "string" ? props.src : "",
-      imageAlt: typeof props.alt === "string" ? props.alt : "",
-      imageFileName: typeof props.fileName === "string" ? props.fileName : "",
-    };
-  }
-
-  function createEmptyBlock(blockType: BlockType = "paragraph"): EditableBlock {
-    if (blockType === "table") {
-      return {
-        id: makeBlockId(),
-        block_type: "table",
-        text: "",
-        mentions: [],
-        checked: false,
-        language: "",
-        isTerminal: false,
-        codeTitle: "",
-        headers: ["Column 1", "Column 2", "Column 3"],
-        rows: [
-          ["", "", ""],
-          ["", "", ""],
-        ],
-        imageAttachmentId: "",
-        imageSrc: "",
-        imageAlt: "",
-        imageFileName: "",
-      };
-    }
-    return {
-      id: makeBlockId(),
-      block_type: blockType,
-      text: "",
-      mentions: [],
-      checked: false,
-      language: "",
-      isTerminal: false,
-      codeTitle: "",
-      headers: [],
-      rows: [],
-      imageAttachmentId: "",
-      imageSrc: "",
-      imageAlt: "",
-      imageFileName: "",
-    };
-  }
-
   // Initial snapshot of blocks for this keyed editor instance
-  let blocks = $state<EditableBlock[]>(initBlocks());
+  let blocks = $state<EditableBlock[]>(untrack(() => initBlocks(initialBlocks)));
   let trigger = $state<TriggerState | null>(null);
   let menuIndex = $state(0);
   let draggedIndex = $state<number | null>(null);
@@ -302,13 +201,6 @@
     return [{ ...meta, key: meta.id }];
   });
 
-  function initBlocks(): EditableBlock[] {
-    if (!initialBlocks || initialBlocks.length === 0) {
-      return [createEmptyBlock("paragraph")];
-    }
-    return initialBlocks.map(toEditableBlock);
-  }
-
   let filteredSlashItems = $derived.by(() => {
     if (!trigger || trigger.kind !== "slash") return [];
     const q = trigger.query.trim().toLowerCase();
@@ -333,58 +225,6 @@
       .slice(0, 12);
   });
 
-  function serializeBlocks(): BlockInput[] {
-    return blocks.map((b) => {
-      if (b.block_type === "table") {
-        return {
-          id: b.id,
-          parent_block_id: null,
-          block_type: "table",
-          content_json: "[]",
-          props_json: JSON.stringify({
-            headers: b.headers,
-            rows: b.rows,
-          }),
-        };
-      }
-
-      const spans: ContentSpan[] = [];
-      if (b.text.length > 0) {
-        spans.push({ text: b.text });
-      }
-      for (const m of b.mentions) {
-        spans.push({
-          type: "mention",
-          object_id: m.object_id,
-          label: m.label,
-        });
-      }
-
-      const propsObj: Record<string, unknown> = {};
-      if (b.block_type === "todo") {
-        propsObj.checked = b.checked;
-      } else if (b.block_type === "code") {
-        if (b.language) propsObj.language = b.language;
-        if (b.isTerminal) propsObj.variant = "terminal";
-        if (b.codeTitle) propsObj.title = b.codeTitle;
-      } else if (b.block_type === "image") {
-        if (b.imageAttachmentId) propsObj.attachmentId = b.imageAttachmentId;
-        const src = b.imageSrc || (b.imageAttachmentId ? `attachment://${b.imageAttachmentId}` : "");
-        if (src) propsObj.src = src;
-        if (b.imageAlt || b.text) propsObj.alt = b.text || b.imageAlt;
-        if (b.imageFileName) propsObj.fileName = b.imageFileName;
-      }
-
-      return {
-        id: b.id,
-        parent_block_id: null,
-        block_type: b.block_type,
-        content_json: JSON.stringify(spans),
-        props_json: JSON.stringify(propsObj),
-      };
-    });
-  }
-
   export async function flush() {
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -392,7 +232,7 @@
     }
     if (!dirty) return;
     dirty = false;
-    await onSaveBlocks(serializeBlocks());
+    await onSaveBlocks(serializeBlocks(blocks));
   }
 
   export function isDirty(): boolean {
@@ -526,7 +366,7 @@
     saveTimer = setTimeout(() => {
       saveTimer = null;
       dirty = false;
-      void onSaveBlocks(serializeBlocks());
+      void onSaveBlocks(serializeBlocks(blocks));
     }, 300);
   }
 
@@ -536,7 +376,7 @@
       saveTimer = null;
     }
     dirty = false;
-    void onSaveBlocks(serializeBlocks());
+    void onSaveBlocks(serializeBlocks(blocks));
   }
 
   function autoResize(el: HTMLTextAreaElement | null) {
@@ -563,7 +403,7 @@
     }
     if (dirty) {
       dirty = false;
-      void onSaveBlocks(serializeBlocks());
+      void onSaveBlocks(serializeBlocks(blocks));
     }
   });
 
@@ -578,18 +418,6 @@
         resize();
       },
     };
-  }
-
-  function getNumberedIndex(index: number): number {
-    let n = 1;
-    for (let i = index - 1; i >= 0; i--) {
-      if (blocks[i]?.block_type === "numbered_list") {
-        n++;
-      } else {
-        break;
-      }
-    }
-    return n;
   }
 
   function cellKey(
@@ -619,7 +447,9 @@
   }
 
   function updateTableHeader(blockIdx: number, colIdx: number, value: string) {
-    blocks[blockIdx].headers[colIdx] = value;
+    const block = blocks[blockIdx];
+    if (!block) return;
+    block.headers[colIdx] = value;
     scheduleSave();
   }
 
@@ -629,15 +459,16 @@
     colIdx: number,
     value: string
   ) {
-    blocks[blockIdx].rows[rowIdx][colIdx] = value;
+    const block = blocks[blockIdx];
+    if (!block) return;
+    block.rows[rowIdx][colIdx] = value;
     scheduleSave();
   }
 
   async function addTableRow(blockIdx: number, focusCol?: number) {
     const block = blocks[blockIdx];
     if (!block) return;
-    const colCount = Math.max(1, block.headers.length);
-    block.rows.push(Array.from({ length: colCount }, () => ""));
+    block.rows = appendTableRowData(block.rows, Math.max(1, block.headers.length));
     commitSaveNow();
     if (focusCol !== undefined) {
       await focusTableCell(block.id, "r", block.rows.length - 1, focusCol);
@@ -647,27 +478,25 @@
   function deleteTableRow(blockIdx: number, rowIdx: number) {
     const block = blocks[blockIdx];
     if (!block || block.rows.length <= 1) return;
-    block.rows.splice(rowIdx, 1);
+    block.rows = removeTableRowData(block.rows, rowIdx);
     commitSaveNow();
   }
 
   function addTableColumn(blockIdx: number) {
     const block = blocks[blockIdx];
     if (!block) return;
-    block.headers.push(`Column ${block.headers.length + 1}`);
-    for (const row of block.rows) {
-      row.push("");
-    }
+    const next = appendTableColumnData(block.headers, block.rows);
+    block.headers = next.headers;
+    block.rows = next.rows;
     commitSaveNow();
   }
 
   function deleteTableColumn(blockIdx: number, colIdx: number) {
     const block = blocks[blockIdx];
     if (!block || block.headers.length <= 1) return;
-    block.headers.splice(colIdx, 1);
-    for (const row of block.rows) {
-      row.splice(colIdx, 1);
-    }
+    const next = removeTableColumnData(block.headers, block.rows, colIdx);
+    block.headers = next.headers;
+    block.rows = next.rows;
     commitSaveNow();
   }
 
@@ -764,38 +593,24 @@
 
   function detectTrigger(blockIndex: number, el: HTMLTextAreaElement) {
     const caret = el.selectionStart ?? el.value.length;
-    const before = el.value.slice(0, caret);
-
-    // Match `/` or `@` at start of line or after whitespace
-    const match = before.match(/(?:^|\s)([/@])([^\s/@]*)$/);
-    if (!match) {
+    const found = detectTriggerInValue(el.value, caret);
+    if (!found) {
       if (trigger?.blockIndex === blockIndex) {
         trigger = null;
       }
       return;
     }
 
-    const symbol = match[1];
-    const query = match[2] ?? "";
-    const startOffset = caret - query.length - 1;
-    const kind = symbol === "/" ? "slash" : "mention";
-
     if (
       !trigger ||
       trigger.blockIndex !== blockIndex ||
-      trigger.kind !== kind ||
-      trigger.query !== query
+      trigger.kind !== found.kind ||
+      trigger.query !== found.query
     ) {
       menuIndex = 0;
     }
 
-    trigger = {
-      blockIndex,
-      kind,
-      query,
-      startOffset,
-      endOffset: caret,
-    };
+    trigger = { blockIndex, ...found };
   }
 
   function handleTextInput(index: number, e: Event) {
@@ -808,12 +623,6 @@
     scheduleSave();
   }
 
-  function stripTriggerText(block: EditableBlock, trig: TriggerState): string {
-    return (
-      block.text.slice(0, trig.startOffset) + block.text.slice(trig.endOffset)
-    );
-  }
-
   async function applySlashType(
     blockType: BlockType,
     codePreset?: Partial<CodeProps>
@@ -823,7 +632,7 @@
     const block = blocks[idx];
     if (!block) return;
 
-    block.text = stripTriggerText(block, trigger).replace(/^\s+/, "");
+    block.text = stripTriggerText(block.text, trigger).replace(/^\s+/, "");
     block.block_type = blockType;
     const caretPos = trigger.startOffset;
     trigger = null;
@@ -907,7 +716,7 @@
     const block = blocks[idx];
     if (!block) return;
 
-    block.text = stripTriggerText(block, trigger);
+    block.text = stripTriggerText(block.text, trigger);
     const alreadyLinked = block.mentions.some((m) => m.object_id === obj.id);
     if (!alreadyLinked) {
       block.mentions = [
@@ -1099,30 +908,6 @@
     ) {
       e.preventDefault();
       await focusBlock(index + 1, false);
-    }
-  }
-
-  function placeholderFor(blockType: BlockType, index: number): string {
-    switch (blockType) {
-      case "heading_1":
-        return "Heading 1";
-      case "heading_2":
-        return "Heading 2";
-      case "heading_3":
-        return "Heading 3";
-      case "todo":
-        return "To-do item...";
-      case "bullet_list":
-      case "numbered_list":
-        return "List item...";
-      case "quote":
-        return "Quote...";
-      case "code":
-        return "Write code (Ctrl+Enter for next block)...";
-      default:
-        return index === 0
-          ? "Type '/' for commands, '@' to link an object..."
-          : "Write something, or '/' for commands...";
     }
   }
 
@@ -1475,9 +1260,7 @@
                             class="table-cell-rendered header-cell-rendered"
                             onclick={() => focusTableCell(block.id, "h", 0, colIdx)}
                           >
-                            {#each parseInlineMarkdown(header) as tok}
-                              {#if tok.kind === "code"}<code class="inline-code">{tok.text}</code>{:else if tok.kind === "bold"}<strong>{tok.text}</strong>{:else if tok.kind === "italic"}<em>{tok.text}</em>{:else if tok.kind === "strike"}<s>{tok.text}</s>{:else}{tok.text}{/if}
-                            {/each}
+                            <InlineMarkdown text={header} />
                           </div>
                         {:else}
                           <textarea
@@ -1528,9 +1311,7 @@
                               class="table-cell-rendered"
                               onclick={() => focusTableCell(block.id, "r", rowIdx, colIdx)}
                             >
-                              {#each parseInlineMarkdown(cellVal) as tok}
-                                {#if tok.kind === "code"}<code class="inline-code">{tok.text}</code>{:else if tok.kind === "bold"}<strong>{tok.text}</strong>{:else if tok.kind === "italic"}<em>{tok.text}</em>{:else if tok.kind === "strike"}<s>{tok.text}</s>{:else}{tok.text}{/if}
-                              {/each}
+                              <InlineMarkdown text={cellVal} />
                             </div>
                           {:else}
                             <textarea
@@ -1599,7 +1380,7 @@
             {:else if block.block_type === "bullet_list"}
               <span class="bullet-dot" aria-hidden="true">•</span>
             {:else if block.block_type === "numbered_list"}
-              <span class="numbered-marker" aria-hidden="true">{getNumberedIndex(idx)}.</span>
+              <span class="numbered-marker" aria-hidden="true">{getNumberedIndex(blocks, idx)}.</span>
             {/if}
 
             {#if focusedBlockId !== block.id && block.text.length > 0 && hasInlineMarkdown(block.text)}
@@ -1610,9 +1391,7 @@
                 class:todo-done={block.block_type === "todo" && block.checked}
                 onclick={() => focusBlock(idx, true)}
               >
-                {#each parseInlineMarkdown(block.text) as tok}
-                  {#if tok.kind === "code"}<code class="inline-code">{tok.text}</code>{:else if tok.kind === "bold"}<strong>{tok.text}</strong>{:else if tok.kind === "italic"}<em>{tok.text}</em>{:else if tok.kind === "strike"}<s>{tok.text}</s>{:else}{tok.text}{/if}
-                {/each}
+                <InlineMarkdown text={block.text} />
               </div>
             {:else}
               <textarea
