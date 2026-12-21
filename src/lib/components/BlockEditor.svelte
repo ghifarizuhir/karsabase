@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from "svelte";
   import Icon from "./Icon.svelte";
   import CodeBlock from "./CodeBlock.svelte";
+  import ImageBlock from "./ImageBlock.svelte";
   import MermaidBlock from "./MermaidBlock.svelte";
   import SlashMenu, { type SlashMenuItem } from "./SlashMenu.svelte";
   import MentionMenu from "./MentionMenu.svelte";
@@ -14,11 +15,14 @@
   import { DEFAULT_MERMAID_STARTER } from "$lib/mermaid";
   import {
     BLOCK_TYPE_META,
+    attachFile,
+    attachImageBytes,
     hasInlineMarkdown,
     parseBlockProps,
     parseBlockSpans,
     parseInlineMarkdown,
     parseTableProps,
+    pickNativeImageFile,
     type Block,
     type BlockInput,
     type BlockType,
@@ -31,6 +35,7 @@
     objectId: string;
     initialBlocks: Block[];
     allObjects: ObjectSummary[];
+    fileDropActive?: boolean;
     onSaveBlocks: (blocks: BlockInput[]) => Promise<void>;
     onNavigateObject: (objectId: string) => void;
     onHeadingsChange?: (headings: HeadingOutlineItem[]) => void;
@@ -47,6 +52,10 @@
     codeTitle: string;
     headers: string[];
     rows: string[][];
+    imageAttachmentId: string;
+    imageSrc: string;
+    imageAlt: string;
+    imageFileName: string;
   }
 
   interface TriggerState {
@@ -61,6 +70,7 @@
     objectId,
     initialBlocks,
     allObjects,
+    fileDropActive = false,
     onSaveBlocks,
     onNavigateObject,
     onHeadingsChange,
@@ -108,6 +118,11 @@
       codeTitle: codeProps.title,
       headers: tableData.headers,
       rows: tableData.rows,
+      imageAttachmentId:
+        typeof props.attachmentId === "string" ? props.attachmentId : "",
+      imageSrc: typeof props.src === "string" ? props.src : "",
+      imageAlt: typeof props.alt === "string" ? props.alt : "",
+      imageFileName: typeof props.fileName === "string" ? props.fileName : "",
     };
   }
 
@@ -127,6 +142,10 @@
           ["", "", ""],
           ["", "", ""],
         ],
+        imageAttachmentId: "",
+        imageSrc: "",
+        imageAlt: "",
+        imageFileName: "",
       };
     }
     return {
@@ -140,6 +159,10 @@
       codeTitle: "",
       headers: [],
       rows: [],
+      imageAttachmentId: "",
+      imageSrc: "",
+      imageAlt: "",
+      imageFileName: "",
     };
   }
 
@@ -283,6 +306,12 @@
         if (b.language) propsObj.language = b.language;
         if (b.isTerminal) propsObj.variant = "terminal";
         if (b.codeTitle) propsObj.title = b.codeTitle;
+      } else if (b.block_type === "image") {
+        if (b.imageAttachmentId) propsObj.attachmentId = b.imageAttachmentId;
+        const src = b.imageSrc || (b.imageAttachmentId ? `attachment://${b.imageAttachmentId}` : "");
+        if (src) propsObj.src = src;
+        if (b.imageAlt || b.text) propsObj.alt = b.text || b.imageAlt;
+        if (b.imageFileName) propsObj.fileName = b.imageFileName;
       }
 
       return {
@@ -349,6 +378,85 @@
     setTimeout(() => {
       el.classList.remove("outline-flash");
     }, 900);
+  }
+
+  export function insertImageBlocks(
+    items: Array<{ attachmentId: string; alt: string; fileName: string }>
+  ): void {
+    if (items.length === 0) return;
+    const focusedIdx = focusedBlockId
+      ? blocks.findIndex((b) => b.id === focusedBlockId)
+      : -1;
+    let insertAt = focusedIdx >= 0 ? focusedIdx + 1 : blocks.length;
+    if (
+      focusedIdx >= 0 &&
+      blocks[focusedIdx].block_type === "paragraph" &&
+      !blocks[focusedIdx].text.trim() &&
+      blocks[focusedIdx].mentions.length === 0
+    ) {
+      blocks.splice(focusedIdx, 1);
+      insertAt = focusedIdx;
+    }
+    const newBlocks = items.map((item) => {
+      const blk = createEmptyBlock("image");
+      blk.text = item.alt;
+      blk.imageAttachmentId = item.attachmentId;
+      blk.imageSrc = `attachment://${item.attachmentId}`;
+      blk.imageAlt = item.alt;
+      blk.imageFileName = item.fileName;
+      return blk;
+    });
+    blocks.splice(insertAt, 0, ...newBlocks);
+    if (insertAt + newBlocks.length === blocks.length) {
+      blocks.push(createEmptyBlock("paragraph"));
+    }
+    commitSaveNow();
+  }
+
+  async function replaceImageAt(index: number): Promise<void> {
+    const block = blocks[index];
+    if (!block) return;
+    const path = await pickNativeImageFile();
+    if (!path) return;
+    const rec = await attachFile(objectId, path);
+    block.block_type = "image";
+    block.imageAttachmentId = rec.id;
+    block.imageSrc = `attachment://${rec.id}`;
+    block.imageFileName = rec.file_name;
+    block.imageAlt = rec.file_name.replace(/\.[^.]+$/, "");
+    if (!block.text.trim()) block.text = block.imageAlt;
+    commitSaveNow();
+  }
+
+  async function handleEditorPaste(e: ClipboardEvent) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    const imageFiles: File[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const f = item.getAsFile();
+        if (f) imageFiles.push(f);
+      }
+    }
+    if (imageFiles.length === 0) return;
+    e.preventDefault();
+    const inserted: Array<{ attachmentId: string; alt: string; fileName: string }> = [];
+    for (const file of imageFiles) {
+      const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+      const fileName =
+        file.name && /\.(png|jpe?g|gif|webp)$/i.test(file.name)
+          ? file.name
+          : `pasted-image-${Date.now()}.${ext}`;
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const rec = await attachImageBytes(objectId, fileName, buf);
+      inserted.push({
+        attachmentId: rec.id,
+        alt: rec.file_name.replace(/\.[^.]+$/, ""),
+        fileName: rec.file_name,
+      });
+    }
+    insertImageBlocks(inserted);
   }
 
   function scheduleSave() {
@@ -683,6 +791,28 @@
       }
       commitSaveNow();
       await focusTableCell(block.id, "h", 0, 0);
+      return;
+    }
+
+    if (blockType === "image") {
+      const path = await pickNativeImageFile();
+      if (!path) {
+        block.block_type = "paragraph";
+        commitSaveNow();
+        await focusBlock(idx, false);
+        return;
+      }
+      const rec = await attachFile(objectId, path);
+      block.text = rec.file_name.replace(/\.[^.]+$/, "");
+      block.mentions = [];
+      block.imageAttachmentId = rec.id;
+      block.imageSrc = `attachment://${rec.id}`;
+      block.imageAlt = block.text;
+      block.imageFileName = rec.file_name;
+      if (idx === blocks.length - 1) {
+        blocks.push(createEmptyBlock("paragraph"));
+      }
+      commitSaveNow();
       return;
     }
 
@@ -1077,11 +1207,19 @@
   onpointercancel={handleWindowPointerUp}
 />
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={editorEl}
   class="block-editor"
   class:is-reordering={pointerDrag?.active}
+  class:is-file-drop={fileDropActive}
+  onpaste={(e) => void handleEditorPaste(e)}
 >
+  {#if fileDropActive}
+    <div class="file-drop-overlay" aria-hidden="true">
+      <span>Drop image to embed in this page</span>
+    </div>
+  {/if}
   {#each blocks as block, idx (block.id)}
     {@const validGap = isValidDropGap(dropTargetIdx, draggedIndex)}
     {@const isDropBefore = validGap && dropTargetIdx === idx}
@@ -1195,6 +1333,23 @@
           <div class="divider-wrap">
             <hr class="block-divider" />
           </div>
+        {:else if block.block_type === "image"}
+          <ImageBlock
+            propsJson={JSON.stringify({
+              attachmentId: block.imageAttachmentId || undefined,
+              src: block.imageSrc || undefined,
+              alt: block.imageAlt || undefined,
+              fileName: block.imageFileName || undefined,
+            })}
+            caption={block.text}
+            onCaptionChange={(next) => {
+              blocks[idx].text = next;
+              blocks[idx].imageAlt = next;
+              scheduleSave();
+            }}
+            onReplace={() => void replaceImageAt(idx)}
+            onDelete={() => void deleteBlockAt(idx)}
+          />
         {:else if block.block_type === "code"}
           {#if normalizeCodeLanguage(block.language) === "mermaid"}
             <MermaidBlock
@@ -1505,6 +1660,27 @@
   .block-editor.is-reordering {
     cursor: grabbing;
     user-select: none;
+  }
+
+  .block-editor.is-file-drop {
+    position: relative;
+  }
+
+  .file-drop-overlay {
+    position: fixed;
+    inset: 44px 16px 16px 16px;
+    z-index: 90;
+    pointer-events: none;
+    border: 2px dashed var(--accent-blue, #3b82f6);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--bg-frame) 72%, transparent);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
   }
 
   .block-row.nudge-up {

@@ -16,7 +16,7 @@ use local_api::{
 };
 
 use db::{
-    add_attachment_from_path, archive_object, check_object_disk_status, clear_audit_log,
+    add_attachment_from_bytes, add_attachment_from_path, archive_object, check_object_disk_status, clear_audit_log,
     create_folder, create_object, create_object_type, create_property_def, create_space,
     create_view, delete_attachment, delete_folder, delete_object, delete_space, delete_view,
     export_audit_log, export_object_markdown, get_attachment_abs_path,
@@ -287,6 +287,28 @@ fn attach_file_cmd(
         None,
         None,
         serde_json::json!({ "space_id": rec.space_id, "object_id": rec.object_id, "attachment_id": rec.id, "mime_type": rec.mime_type, "size_bytes": rec.size_bytes }),
+    );
+    Ok(rec)
+}
+
+#[tauri::command]
+fn attach_image_bytes_cmd(
+    state: tauri::State<'_, DbState>,
+    data_dir: tauri::State<'_, AppDataDirState>,
+    object_id: String,
+    file_name: String,
+    bytes: Vec<u8>,
+) -> Result<AttachmentRecord, String> {
+    let conn = lock_conn(&state)?;
+    let rec = add_attachment_from_bytes(&conn, &data_dir.0, &object_id, &file_name, &bytes)
+        .map_err(|err| err.to_string())?;
+    record_local_audit(
+        &conn,
+        "attachment.add",
+        "ok",
+        None,
+        None,
+        serde_json::json!({ "space_id": rec.space_id, "object_id": rec.object_id, "attachment_id": rec.id, "mime_type": rec.mime_type, "size_bytes": rec.size_bytes, "via": "paste" }),
     );
     Ok(rec)
 }
@@ -891,6 +913,7 @@ pub fn run() {
             delete_view_cmd,
             list_attachments_cmd,
             attach_file_cmd,
+            attach_image_bytes_cmd,
             delete_attachment_cmd,
             open_attachment_cmd,
             get_attachment_preview_cmd,

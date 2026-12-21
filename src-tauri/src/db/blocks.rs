@@ -15,6 +15,7 @@ const VALID_BLOCK_TYPES: &[&str] = &[
     "code",
     "divider",
     "table",
+    "image",
 ];
 
 pub(super) fn extract_span_plain_text(content_json: &str) -> String {

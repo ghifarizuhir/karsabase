@@ -80,7 +80,8 @@ export type BlockType =
   | "quote"
   | "code"
   | "divider"
-  | "table";
+  | "table"
+  | "image";
 
 export interface BlockTypeMeta {
   id: BlockType;
@@ -155,6 +156,12 @@ export const BLOCK_TYPE_META: BlockTypeMeta[] = [
     label: "Table",
     shortcut: "⊞",
     description: "Structured rows and columns",
+  },
+  {
+    id: "image",
+    label: "Image",
+    shortcut: "Img",
+    description: "Embed a local image (PNG, JPG, GIF, WebP)",
   },
 ];
 
@@ -2515,6 +2522,40 @@ export async function pickNativeAttachmentFile(): Promise<string | null> {
 
 export async function attachFile(objectId: string, sourcePath: string): Promise<AttachmentRecord> {
   return await invoke<AttachmentRecord>("attach_file_cmd", { objectId, sourcePath });
+}
+
+export async function attachImageBytes(
+  objectId: string,
+  fileName: string,
+  bytes: Uint8Array | number[]
+): Promise<AttachmentRecord> {
+  const payload = Array.isArray(bytes) ? bytes : Array.from(bytes);
+  return await invoke<AttachmentRecord>("attach_image_bytes_cmd", {
+    objectId,
+    fileName,
+    bytes: payload,
+  });
+}
+
+export function isImageFileName(name: string): boolean {
+  return /\.(png|jpe?g|gif|webp)$/i.test(name.trim());
+}
+
+export async function pickNativeImageFile(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const selected = await open({
+    directory: false,
+    multiple: false,
+    title: "Insert image",
+    filters: [
+      {
+        name: "Images",
+        extensions: ["png", "jpg", "jpeg", "gif", "webp"],
+      },
+    ],
+  });
+  return typeof selected === "string" && selected.trim() ? selected : null;
 }
 
 export async function deleteAttachment(attachmentId: string): Promise<void> {

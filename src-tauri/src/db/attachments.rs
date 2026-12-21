@@ -210,6 +210,102 @@ pub fn add_attachment_from_path(
     })
 }
 
+pub fn add_attachment_from_bytes(
+    conn: &Connection,
+    data_dir: &Path,
+    object_id: &str,
+    file_name: &str,
+    bytes: &[u8],
+) -> Result<AttachmentRecord> {
+    let space_id: String = conn.query_row(
+        "SELECT space_id FROM objects WHERE id = ?1",
+        [object_id],
+        |r| r.get(0),
+    )?;
+
+    if bytes.is_empty() {
+        return Err(invalid_input("attachment data is empty"));
+    }
+    if bytes.len() as u64 > MAX_ATTACHMENT_BYTES {
+        return Err(invalid_input(format!(
+            "attachment exceeds {} MB limit",
+            MAX_ATTACHMENT_BYTES / (1024 * 1024)
+        )));
+    }
+
+    let raw_name = Path::new(file_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid_input("invalid attachment filename"))?;
+
+    let ext_lower = Path::new(raw_name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    let mime_type = mime_for_extension(&ext_lower).ok_or_else(|| {
+        invalid_input(format!(
+            "unsupported attachment type '.{}' (allowed: pdf, images, txt/md/csv/json, office docs, zip)",
+            ext_lower
+        ))
+    })?;
+
+    let sha256 = crate::vault::content_hash_hex(bytes);
+    let stem = Path::new(raw_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("image");
+    let safe_stem = crate::vault::sanitize_filename_stem(stem);
+    let id = Uuid::new_v4().to_string();
+    let stored_name = format!("{}-{}.{}", id, safe_stem, ext_lower);
+
+    let dest_dir = attachments_dir_for_space(data_dir, &space_id)?;
+    fs::create_dir_all(&dest_dir)
+        .map_err(|e| invalid_input(format!("failed to create attachments directory: {}", e)))?;
+    let dest_path = dest_dir.join(&stored_name);
+    let tmp_path = dest_dir.join(format!(".{}.tmp", id));
+    fs::write(&tmp_path, bytes)
+        .map_err(|e| invalid_input(format!("failed to write attachment: {}", e)))?;
+    fs::rename(&tmp_path, &dest_path).map_err(|e| {
+        let _ = fs::remove_file(&tmp_path);
+        invalid_input(format!("failed to finalize attachment file: {}", e))
+    })?;
+
+    let now = now_epoch_secs();
+    let size_bytes = bytes.len() as i64;
+    if let Err(err) = conn.execute(
+        "INSERT INTO attachments (id, space_id, object_id, file_name, stored_name, mime_type, size_bytes, sha256, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            id,
+            space_id,
+            object_id,
+            raw_name,
+            stored_name,
+            mime_type,
+            size_bytes,
+            sha256,
+            now
+        ],
+    ) {
+        let _ = fs::remove_file(&dest_path);
+        return Err(err);
+    }
+
+    Ok(AttachmentRecord {
+        id,
+        space_id,
+        object_id: object_id.to_string(),
+        file_name: raw_name.to_string(),
+        mime_type: mime_type.to_string(),
+        size_bytes,
+        sha256,
+        created_at: now,
+    })
+}
+
 pub fn get_attachment_abs_path(
     conn: &Connection,
     data_dir: &Path,
@@ -356,6 +452,48 @@ mod tests {
         assert!(list_object_attachments(&conn, &object_id)
             .expect("list after")
             .is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn image_bytes_and_markdown_roundtrip() {
+        let mut conn = setup_attachments_test_db();
+        let snap = load_workspace_snapshot(&conn).expect("snap");
+        let object_id = snap.objects[0].id.clone();
+
+        let dir = std::env::temp_dir().join(format!("karsabase_img_bytes_{}", Uuid::new_v4()));
+        let data_dir = dir.join("data");
+
+        assert!(add_attachment_from_bytes(&conn, &data_dir, &object_id, "bad.exe", b"x").is_err());
+        assert!(add_attachment_from_bytes(&conn, &data_dir, &object_id, "empty.png", b"").is_err());
+
+        let png = [137u8, 80, 78, 71, 13, 10, 26, 10];
+        let rec = add_attachment_from_bytes(&conn, &data_dir, &object_id, "paste.png", &png)
+            .expect("attach bytes");
+        assert_eq!(rec.mime_type, "image/png");
+
+        let md = format!("# Title\n\n![Paste Caption](attachment://{})\n", rec.id);
+        let parsed = parse_markdown_to_blocks(&md);
+        let img_blk = parsed
+            .iter()
+            .find(|b| b.block_type == "image")
+            .expect("image block parsed");
+        let props: serde_json::Value = serde_json::from_str(&img_blk.props_json).unwrap();
+        assert_eq!(props["attachmentId"], rec.id);
+
+        save_object_blocks(
+            &mut conn,
+            SaveBlocksInput {
+                object_id: object_id.clone(),
+                blocks: parsed,
+                expected_hash: None,
+                force_overwrite: Some(true),
+            },
+        )
+        .expect("save image block");
+        let exported = export_object_markdown(&conn, &object_id).expect("export md");
+        assert!(exported.contains(&format!("![Paste Caption](attachment://{})", rec.id)));
 
         let _ = fs::remove_dir_all(&dir);
     }

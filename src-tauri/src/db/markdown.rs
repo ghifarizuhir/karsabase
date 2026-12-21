@@ -149,6 +149,33 @@ pub(super) fn render_markdown_body(blocks: &[(String, String, String)]) -> Strin
             "divider" => {
                 out.push_str("---\n\n");
             }
+            "image" => {
+                let alt = if !text.trim().is_empty() {
+                    text.trim().to_string()
+                } else {
+                    props
+                        .get("alt")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                let src = props
+                    .get("src")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(String::from)
+                    .or_else(|| {
+                        props
+                            .get("attachmentId")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(|id| format!("attachment://{}", id))
+                    })
+                    .unwrap_or_default();
+                if !src.is_empty() {
+                    out.push_str(&format!("![{}]({})\n\n", alt, src));
+                }
+            }
             "table" => {
                 let headers: Vec<String> = props
                     .get("headers")
@@ -274,6 +301,18 @@ fn is_table_separator_line(line: &str) -> bool {
         let inner = inner.strip_suffix(':').unwrap_or(inner);
         !inner.is_empty() && inner.chars().all(|c| c == '-')
     })
+}
+
+fn parse_markdown_image_line(line: &str) -> Option<(String, String)> {
+    let rest = line.strip_prefix("![")?;
+    let close_bracket = rest.find("](")?;
+    let alt = rest[..close_bracket].to_string();
+    let after = &rest[close_bracket + 2..];
+    let src = after.strip_suffix(')')?.trim().to_string();
+    if src.is_empty() || src.contains(' ') {
+        return None;
+    }
+    Some((alt, src))
 }
 
 fn strip_numbered_prefix(line: &str) -> Option<&str> {
@@ -437,6 +476,22 @@ pub fn parse_markdown_to_blocks(markdown: &str) -> Vec<BlockInput> {
                 block_type: "numbered_list".to_string(),
                 content_json: serde_json::json!([{ "text": rest }]).to_string(),
                 props_json: "{}".to_string(),
+            });
+        } else if let Some((alt, src)) = parse_markdown_image_line(trimmed) {
+            let mut props = serde_json::Map::new();
+            props.insert("alt".to_string(), serde_json::json!(alt));
+            props.insert("src".to_string(), serde_json::json!(src));
+            if let Some(att_id) = src.strip_prefix("attachment://") {
+                if !att_id.trim().is_empty() {
+                    props.insert("attachmentId".to_string(), serde_json::json!(att_id.trim()));
+                }
+            }
+            blocks.push(BlockInput {
+                id: None,
+                parent_block_id: None,
+                block_type: "image".to_string(),
+                content_json: serde_json::json!([{ "text": alt }]).to_string(),
+                props_json: serde_json::Value::Object(props).to_string(),
             });
         } else if let Some(rest) = trimmed.strip_prefix("> ") {
             blocks.push(BlockInput {
