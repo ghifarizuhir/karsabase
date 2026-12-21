@@ -12,6 +12,8 @@ export const BOARD_SCHEMA_VERSION = 1;
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 4;
 
+export type BoardTool = "select" | "pan" | "pen" | "eraser";
+
 export interface Viewport {
   x: number;
   y: number;

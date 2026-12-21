@@ -9,7 +9,7 @@
     type ObjectSummary,
     type ObjectType,
   } from "$lib/workspace";
-  import Icon, { iconNameForTypeKey } from "$lib/components/Icon.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import { BoardStore } from "$lib/board/store.svelte";
   import type { BoardOp } from "$lib/board/ops";
   import {
@@ -87,6 +87,21 @@
   import BoardMinimap from "./BoardMinimap.svelte";
   import { buildPastedElements, copyBoardElements } from "$lib/board/clipboard";
   import { downloadBlob, renderBoardToPngBlob, safeFileName } from "$lib/board/export";
+  import { edgeGeometry, edgeStroke, curveShape } from "$lib/board/edges";
+  import { edgeMidpoint, findBoardMatches } from "$lib/board/search";
+  import { findStrokeAtPoint, marqueeHitsElement, pointerPressure } from "$lib/board/hitTest";
+  import { focusField } from "$lib/board/actions";
+  import type { BoardTool } from "$lib/board/types";
+  import BoardCardMenu from "./BoardCardMenu.svelte";
+  import BoardControls from "./BoardControls.svelte";
+  import BoardFindBar from "./BoardFindBar.svelte";
+  import BoardLinkPicker from "./BoardLinkPicker.svelte";
+  import BoardMoreMenu from "./BoardMoreMenu.svelte";
+  import BoardObjectMenu from "./BoardObjectMenu.svelte";
+  import BoardPenPanel from "./BoardPenPanel.svelte";
+  import BoardSelectionPanel from "./BoardSelectionPanel.svelte";
+  import BoardToolbar from "./BoardToolbar.svelte";
+  import "$lib/board/board-chrome.css";
 
   const OBJECT_DND_MIME = "text/x-karsabase-object-id";
 
@@ -117,23 +132,6 @@
   const CARD_PAD = 12;
   const HANDLES: ResizeHandle[] = ["nw", "ne", "sw", "se"];
   const CARD_HANDLES: ResizeHandle[] = ["nw", "ne", "sw", "se", "w", "e"];
-  const CARD_VARIANTS: { id: CardVariant; label: string; title: string }[] = [
-    { id: "filled", label: "Fill", title: "Filled card" },
-    { id: "sticky", label: "Sticky", title: "Sticky note" },
-    { id: "outline", label: "Line", title: "Outlined card" },
-    { id: "text", label: "Text", title: "Plain text" },
-  ];
-  const CARD_SIZES: { id: CardTextSize; label: string; title: string }[] = [
-    { id: "sm", label: "S", title: "Small text" },
-    { id: "md", label: "M", title: "Medium text" },
-    { id: "lg", label: "L", title: "Large text" },
-  ];
-  const CARD_ALIGNS: { id: CardAlign; title: string }[] = [
-    { id: "left", title: "Align left" },
-    { id: "center", title: "Align center" },
-    { id: "right", title: "Align right" },
-  ];
-
   const store = new BoardStore(scheduleSave);
 
   let loaded = $state(false);
@@ -149,7 +147,6 @@
   let promotingId = $state<string | null>(null);
   let showMinimap = $state(false);
   let showMoreMenu = $state(false);
-  let moreBtnEl = $state<HTMLButtonElement | null>(null);
   let moreMenuPos = $state({ top: 0, left: 0 });
   let showFindBar = $state(false);
   let findQuery = $state("");
@@ -170,7 +167,7 @@
   let hoveredElId = $state<string | null>(null);
   let createdEditing: string | null = null;
 
-  type Tool = "select" | "pan" | "pen" | "eraser";
+  type Tool = BoardTool;
   let tool = $state<Tool>("select");
   let penColor = $state<BoardColorId>("default");
   let penSize = $state<number>(DEFAULT_PEN_SIZE);
@@ -392,28 +389,7 @@
       tool === "select"
   );
   const rectElements = $derived(allElements.filter(isRectElement) as RectElement[]);
-  const findMatches = $derived.by(() => {
-    const q = findQuery.trim().toLowerCase();
-    if (!q) return [];
-    const out: { id: string; label: string }[] = [];
-    for (const el of allElements) {
-      if (isCard(el) && (el.text.toLowerCase().includes(q) || (el.label ?? "").toLowerCase().includes(q))) {
-        out.push({ id: el.id, label: el.label || el.text.split("\n")[0] || "Card" });
-      } else if (isGroup(el) && el.label.toLowerCase().includes(q)) {
-        out.push({ id: el.id, label: el.label });
-      } else if (isObjectRef(el)) {
-        const obj = objectsById.get(el.objectId);
-        const typeName = obj ? typesById.get(obj.type_id)?.name ?? "" : "";
-        const title = obj?.title ?? "";
-        if (title.toLowerCase().includes(q) || typeName.toLowerCase().includes(q)) {
-          out.push({ id: el.id, label: title || typeName || "Object" });
-        }
-      } else if (isEdge(el) && (el.label ?? "").toLowerCase().includes(q)) {
-        out.push({ id: el.id, label: el.label! });
-      }
-    }
-    return out;
-  });
+  const findMatches = $derived(findBoardMatches(allElements, findQuery, objectsById, typesById));
   const activeCardVariant = $derived(selectedCards[0]?.variant ?? "filled");
   const activeCardSize = $derived(selectedCards[0]?.textSize ?? "md");
   const activeCardAlign = $derived(selectedCards[0]?.align ?? "left");
@@ -604,14 +580,8 @@
     if (isRectElement(el)) {
       centerOnWorld(el.x + el.w / 2, el.y + el.h / 2);
     } else if (isEdge(el)) {
-      const a = store.doc.elements[el.from.id];
-      const b = store.doc.elements[el.to.id];
-      if (a && b && isRectElement(a) && isRectElement(b)) {
-        const mid = curveMidpoint(
-          edgeCurve(sideAnchor(rectOf(a), el.from.side), el.from.side, sideAnchor(rectOf(b), el.to.side), el.to.side)
-        );
-        centerOnWorld(mid.x, mid.y);
-      }
+      const mid = edgeMidpoint(store.doc.elements, el);
+      if (mid) centerOnWorld(mid.x, mid.y);
     }
   }
 
@@ -731,42 +701,6 @@
     surface?.focus({ preventScroll: true });
   }
 
-  function marqueeHitsElement(box: Rect, el: RectElement): boolean {
-    const r = rectOf(el);
-    if (!isGroup(el)) return rectsIntersect(box, r);
-    // Select a group only when the marquee fully contains it or crosses its
-    // header/border, so dragging inside a group selects only its children.
-    if (rectContains(box, r)) return true;
-    const header: Rect = { x: r.x, y: r.y - GROUP_HEADER_H, w: Math.min(r.w, 220), h: GROUP_HEADER_H };
-    if (rectsIntersect(box, header)) return true;
-    return rectsIntersect(box, r) && !rectContains(r, box);
-  }
-
-  function pressureFor(e: PointerEvent): number {
-    if (e.pointerType === "pen") {
-      return e.pressure > 0 ? Math.min(1, e.pressure) : 0.5;
-    }
-    return 0.5;
-  }
-
-  function strokeAtPoint(p: Point, extraTol = 0): StrokeElement | null {
-    // Walk top-to-bottom so the topmost visible ink wins.
-    for (let i = strokes.length - 1; i >= 0; i--) {
-      const s = strokes[i];
-      const tol = Math.max(8 / vp.zoom, s.size * 0.6) + extraTol;
-      if (
-        p.x < s.x - tol ||
-        p.x > s.x + s.w + tol ||
-        p.y < s.y - tol ||
-        p.y > s.y + s.h + tol
-      ) {
-        continue;
-      }
-      if (polylineHit(s.points, s.x, s.y, p, tol)) return s;
-    }
-    return null;
-  }
-
   function markErasedAt(p: Point) {
     const tol = 6 / vp.zoom;
     for (const s of strokes) {
@@ -808,7 +742,7 @@
       if (Number.isFinite(lastX) && Math.hypot(p.x - lastX, p.y - lastY) < minDist) {
         continue;
       }
-      added.push(p.x, p.y, pressureFor(ev));
+      added.push(p.x, p.y, pointerPressure(ev.pointerType, ev.pressure));
       lastX = p.x;
       lastY = p.y;
     }
@@ -849,7 +783,7 @@
       const p = worldPoint(e.clientX, e.clientY);
       selectedIds = [];
       liveSim = e.pointerType !== "pen";
-      livePoints = [p.x, p.y, pressureFor(e)];
+      livePoints = [p.x, p.y, pointerPressure(e.pointerType, e.pressure)];
       surface?.setPointerCapture(e.pointerId);
       drag = { kind: "draw" };
       return;
@@ -907,7 +841,7 @@
     }
 
     if (!e.shiftKey) {
-      const hitStroke = strokeAtPoint(worldPoint(e.clientX, e.clientY));
+      const hitStroke = findStrokeAtPoint(strokes, worldPoint(e.clientX, e.clientY), vp.zoom);
       if (hitStroke) {
         beginMove(e, hitStroke.id);
         return;
@@ -1305,15 +1239,6 @@
     }
   }
 
-  function focusField(node: HTMLTextAreaElement | HTMLInputElement) {
-    node.focus();
-    if (node instanceof HTMLTextAreaElement) {
-      node.setSelectionRange(node.value.length, node.value.length);
-    } else {
-      node.select();
-    }
-  }
-
   function commitCardEdit(el: CardElement, text: string, neededHeight: number) {
     if (editingId !== el.id) return;
     editingId = null;
@@ -1392,36 +1317,9 @@
 
   // -------------------------------------------------------------- connectors
 
-  function edgeStroke(color: unknown): string {
-    return color && color !== "default" ? colorById(color).border : "#8b8b8b";
-  }
-
-  function curveShape(c: Curve) {
-    const s = 12 / vp.zoom;
-    const u = curveEndDirection(c);
-    const v = { x: -u.y, y: u.x };
-    const base = { x: c.p1.x - u.x * s, y: c.p1.y - u.y * s };
-    const w = s * 0.45;
-    return {
-      d: `M ${c.p0.x} ${c.p0.y} C ${c.c1.x} ${c.c1.y}, ${c.c2.x} ${c.c2.y}, ${base.x} ${base.y}`,
-      arrow: `${c.p1.x},${c.p1.y} ${base.x + v.x * w},${base.y + v.y * w} ${base.x - v.x * w},${base.y - v.y * w}`,
-      mid: curveMidpoint(c),
-    };
-  }
-
   /** Geometry of an edge, or null when an endpoint no longer exists. */
   function edgeGeom(el: EdgeElement) {
-    const a = store.doc.elements[el.from.id];
-    const b = store.doc.elements[el.to.id];
-    if (!a || !b || !isRectElement(a) || !isRectElement(b)) return null;
-    return curveShape(
-      edgeCurve(
-        sideAnchor(rectFor(a), el.from.side),
-        el.from.side,
-        sideAnchor(rectFor(b), el.to.side),
-        el.to.side
-      )
-    );
+    return edgeGeometry(store.doc.elements, el, vp.zoom, rectFor);
   }
 
   function commitGroupLabel(el: GroupElement, input: HTMLInputElement) {
@@ -1731,6 +1629,25 @@
     surface?.focus({ preventScroll: true });
   }
 
+  function handleMoreClick(button: HTMLButtonElement) {
+    if (!showMoreMenu) {
+      const rect = button.getBoundingClientRect();
+      const menuWidth = 216;
+      const estimatedHeight = 220;
+      let left = Math.round(rect.right + 12);
+      if (left + menuWidth > window.innerWidth - 8) {
+        left = Math.max(8, Math.round(rect.left - menuWidth - 12));
+      }
+      let top = Math.round(rect.top - 5);
+      if (top + estimatedHeight > window.innerHeight - 8) {
+        top = Math.max(8, window.innerHeight - estimatedHeight - 8);
+      }
+      moreMenuPos = { top, left };
+    }
+    showMoreMenu = !showMoreMenu;
+    showLinkPicker = false;
+  }
+
   // Selection and edit state must not point at elements removed by undo/redo.
   $effect(() => {
     if (editingId && !store.doc.elements[editingId]) {
@@ -1848,7 +1765,8 @@
         {/each}
         {#if connectPreview}
           {@const pv = curveShape(
-            edgeCurve(connectPreview.p0, connectPreview.fromSide, connectPreview.p1, connectPreview.toSide)
+            edgeCurve(connectPreview.p0, connectPreview.fromSide, connectPreview.p1, connectPreview.toSide),
+            vp.zoom
           )}
           <path
             d={pv.d}
@@ -1978,178 +1896,43 @@
     {/if}
   </div>
 
-  <div class="board-toolbar" role="toolbar" aria-label="Board tools" tabindex="-1" onpointerdown={keepCanvasFocus}>
-    <button
-      type="button"
-      class="icon-btn"
-      class:active={tool === "select"}
-      aria-pressed={tool === "select"}
-      aria-label="Select"
-      onclick={() => selectTool("select")}
-      title="Select (V) · Drag empty space to box-select"
-    >
-      <Icon name="pointer" size={15} />
-    </button>
-    <button
-      type="button"
-      class="icon-btn"
-      class:active={tool === "pan"}
-      aria-pressed={tool === "pan"}
-      aria-label="Hand / Pan"
-      onclick={() => selectTool("pan")}
-      title="Pan / Hand (H) · Hold Space anytime"
-    >
-      <Icon name="hand" size={15} />
-    </button>
-    <button
-      type="button"
-      class="icon-btn"
-      class:active={tool === "pen"}
-      aria-pressed={tool === "pen"}
-      aria-label="Pen"
-      disabled={store.readOnly}
-      onclick={() => selectTool("pen")}
-      title="Pen (P)"
-    >
-      <Icon name="pen" size={15} />
-    </button>
-    <button
-      type="button"
-      class="icon-btn"
-      class:active={tool === "eraser"}
-      aria-pressed={tool === "eraser"}
-      aria-label="Eraser"
-      disabled={store.readOnly}
-      onclick={() => selectTool("eraser")}
-      title="Eraser (E)"
-    >
-      <Icon name="eraser" size={15} />
-    </button>
-    <span class="sep"></span>
-    <button
-      type="button"
-      class="draggable-tool"
-      disabled={store.readOnly}
-      onpointerdown={(e) => beginPaletteDrag(e, "card")}
-      onclick={(e) => {
-        if (e.detail === 0) addCardAtCenter();
-      }}
-      title="Click or drag onto canvas to add a card (double-click canvas)"
-    >
-      + Card
-    </button>
-    <button
-      type="button"
-      class="draggable-tool"
-      disabled={store.readOnly}
-      onpointerdown={(e) => beginPaletteDrag(e, "group")}
-      onclick={(e) => {
-        if (e.detail === 0) groupSelection();
-      }}
-      title={hasSelection ? "Click to group selection, or drag onto canvas to add an empty group" : "Click or drag onto canvas to add a group"}
-    >
-      + Group
-    </button>
-    {#if allObjects.length > 0}
-      <button
-        type="button"
-        class:active={showLinkPicker}
-        aria-pressed={showLinkPicker}
-        disabled={store.readOnly}
-        onclick={toggleLinkPicker}
-        title="Link an existing karsabase object (or drag from sidebar)"
-      >
-        + Link
-      </button>
-    {/if}
-    <span class="sep"></span>
-    <button type="button" class="icon-btn" disabled={!store.canUndo} onclick={() => store.undo()} title="Undo (Ctrl Z)" aria-label="Undo">
-      <Icon name="undo" size={15} />
-    </button>
-    <button type="button" class="icon-btn" disabled={!store.canRedo} onclick={() => store.redo()} title="Redo (Ctrl Shift Z)" aria-label="Redo">
-      <Icon name="redo" size={15} />
-    </button>
-    <span class="sep"></span>
-    <button
-      bind:this={moreBtnEl}
-      type="button"
-      class="icon-btn"
-      class:active={showMoreMenu}
-      aria-expanded={showMoreMenu}
-      aria-label="More board actions"
-      title="Find, Export & Import"
-      onclick={() => {
-        if (!showMoreMenu && moreBtnEl) {
-          const rect = moreBtnEl.getBoundingClientRect();
-          const menuWidth = 216;
-          const estimatedHeight = 220;
-          let left = Math.round(rect.right + 12);
-          if (left + menuWidth > window.innerWidth - 8) {
-            left = Math.max(8, Math.round(rect.left - menuWidth - 12));
-          }
-          let top = Math.round(rect.top - 5);
-          if (top + estimatedHeight > window.innerHeight - 8) {
-            top = Math.max(8, window.innerHeight - estimatedHeight - 8);
-          }
-          moreMenuPos = { top, left };
-        }
-        showMoreMenu = !showMoreMenu;
-        showLinkPicker = false;
-      }}
-    >
-      <Icon name="more" size={15} />
-    </button>
-  </div>
+  <BoardToolbar
+    {tool}
+    readOnly={store.readOnly}
+    canUndo={store.canUndo}
+    canRedo={store.canRedo}
+    hasSelection={hasSelection}
+    hasObjects={allObjects.length > 0}
+    {showLinkPicker}
+    {showMoreMenu}
+    onSelectTool={selectTool}
+    onBeginPaletteDrag={beginPaletteDrag}
+    onAddCardCenter={addCardAtCenter}
+    onGroup={groupSelection}
+    onToggleLink={toggleLinkPicker}
+    onUndo={() => store.undo()}
+    onRedo={() => store.redo()}
+    onMoreClick={handleMoreClick}
+    onCanvasFocus={keepCanvasFocus}
+  />
 
   {#if showPenPanel}
-    <div class="toolbar-subpanel" role="toolbar" aria-label="Pen properties" tabindex="-1" onpointerdown={keepCanvasFocus}>
-      <span class="subpanel-label">Pen</span>
-      <span class="sep"></span>
-      {#each BOARD_COLORS as c (c.id)}
-        <button
-          type="button"
-          class="swatch"
-          class:active-swatch={penColor === c.id}
-          style={`background:${c.id === "default" ? "#ececec" : c.swatch}`}
-          title={`Ink ${c.label}`}
-          aria-label={`Ink ${c.label}`}
-          aria-pressed={penColor === c.id}
-          onclick={() => (penColor = c.id)}
-        ></button>
-      {/each}
-      <span class="sep"></span>
-      {#each PEN_SIZES as s (s)}
-        <button
-          type="button"
-          class="size-btn"
-          class:active={penSize === s}
-          title={`Pen size ${s}px`}
-          aria-label={`Pen size ${s}px`}
-          aria-pressed={penSize === s}
-          onclick={() => (penSize = s)}
-        >
-          <span class="size-dot" style={`width:${s + 3}px; height:${s + 3}px;`}></span>
-        </button>
-      {/each}
-    </div>
+    <BoardPenPanel
+      color={penColor}
+      size={penSize}
+      onColorChange={(color) => (penColor = color)}
+      onSizeChange={(size) => (penSize = size)}
+      onCanvasFocus={keepCanvasFocus}
+    />
   {:else if showGenericSelectionPanel}
-    <div class="toolbar-subpanel" role="toolbar" aria-label="Selection actions" tabindex="-1" onpointerdown={keepCanvasFocus}>
-      {#each BOARD_COLORS as c (c.id)}
-        <button
-          type="button"
-          class="swatch"
-          style={`background:${c.swatch}`}
-          title={c.label}
-          aria-label={`Color ${c.label}`}
-          onclick={() => setSelectionColor(c.id)}
-        ></button>
-      {/each}
-      <span class="sep"></span>
-      <button type="button" onclick={() => reorderSelection(true)} title="Bring to front">Front</button>
-      <button type="button" onclick={() => reorderSelection(false)} title="Send to back">Back</button>
-      <button type="button" onclick={duplicateSelection} title="Duplicate (Ctrl D)">Copy</button>
-      <button type="button" class="danger" onclick={deleteSelection} title="Delete (Del)">Delete</button>
-    </div>
+    <BoardSelectionPanel
+      onColor={setSelectionColor}
+      onFront={() => reorderSelection(true)}
+      onBack={() => reorderSelection(false)}
+      onCopy={duplicateSelection}
+      onDelete={deleteSelection}
+      onCanvasFocus={keepCanvasFocus}
+    />
   {/if}
 
   {#if paletteDrag?.active && !paletteDrag.insideSurface}
@@ -2162,256 +1945,94 @@
   {/if}
 
   {#if cardMenuPos}
-    <div
-      class="card-float-menu"
-      role="toolbar"
-      aria-label="Card styling"
-      tabindex="-1"
-      bind:offsetWidth={cardMenuW}
-      bind:offsetHeight={cardMenuH}
-      style={`left:${cardMenuPos.left}px; top:${cardMenuPos.top}px;`}
-      onpointerdown={keepCanvasFocus}
-    >
-      <div class="cfm-row">
-        <div class="cfm-swatches">
-          {#each BOARD_COLORS as c (c.id)}
-            <button
-              type="button"
-              class="cfm-swatch"
-              class:active-swatch={activeCardColor === c.id}
-              style={`background:${activeCardVariant === "sticky" ? c.stickyFill : c.swatch}`}
-              title={c.label}
-              aria-label={`Card color ${c.label}`}
-              aria-pressed={activeCardColor === c.id}
-              onclick={() => setSelectionColor(c.id)}
-            ></button>
-          {/each}
-        </div>
-        <span class="cfm-sep"></span>
-        <div class="cfm-group">
-          {#each CARD_VARIANTS as v (v.id)}
-            <button
-              type="button"
-              class:active={activeCardVariant === v.id}
-              title={v.title}
-              aria-pressed={activeCardVariant === v.id}
-              onclick={() => setCardVariant(v.id)}
-            >
-              {v.label}
-            </button>
-          {/each}
-        </div>
-      </div>
-      <div class="cfm-row">
-        <div class="cfm-group">
-          {#each CARD_SIZES as s (s.id)}
-            <button
-              type="button"
-              class="cfm-compact"
-              class:active={activeCardSize === s.id}
-              title={s.title}
-              aria-label={s.title}
-              aria-pressed={activeCardSize === s.id}
-              onclick={() => setCardTextSize(s.id)}
-            >
-              {s.label}
-            </button>
-          {/each}
-        </div>
-        <span class="cfm-sep"></span>
-        <div class="cfm-group">
-          {#each CARD_ALIGNS as a (a.id)}
-            <button
-              type="button"
-              class="cfm-compact"
-              class:active={activeCardAlign === a.id}
-              title={a.title}
-              aria-label={a.title}
-              aria-pressed={activeCardAlign === a.id}
-              onclick={() => setCardAlign(a.id)}
-            >
-              <svg viewBox="0 0 14 14" aria-hidden="true">
-                {#if a.id === "left"}
-                  <line x1="2" y1="3.5" x2="12" y2="3.5" />
-                  <line x1="2" y1="7" x2="9" y2="7" />
-                  <line x1="2" y1="10.5" x2="11" y2="10.5" />
-                {:else if a.id === "center"}
-                  <line x1="2" y1="3.5" x2="12" y2="3.5" />
-                  <line x1="3.5" y1="7" x2="10.5" y2="7" />
-                  <line x1="2.5" y1="10.5" x2="11.5" y2="10.5" />
-                {:else}
-                  <line x1="2" y1="3.5" x2="12" y2="3.5" />
-                  <line x1="5" y1="7" x2="12" y2="7" />
-                  <line x1="3" y1="10.5" x2="12" y2="10.5" />
-                {/if}
-              </svg>
-            </button>
-          {/each}
-        </div>
-        <span class="cfm-sep"></span>
-        <div class="cfm-group">
-          {#if selectedCards.length === 1}
-            <button
-              type="button"
-              class:active={Boolean(selectedCards[0].label)}
-              onclick={() => startCardLabelEdit(selectedCards[0].id)}
-              title="Add or edit external title above card"
-            >
-              Title
-            </button>
-          {/if}
-          {#if selectedCards.length === 1 && onPromoteCard}
-            <button
-              type="button"
-              disabled={promotingId === selectedCards[0].id}
-              onclick={() => promoteCardToNote(selectedCards[0])}
-              title="Convert card into a karsabase Note object"
-            >
-              {promotingId === selectedCards[0].id ? "…" : "To Note"}
-            </button>
-          {/if}
-          <button type="button" onclick={() => reorderSelection(true)} title="Bring to front">Front</button>
-          <button type="button" onclick={() => reorderSelection(false)} title="Send to back">Back</button>
-          <button type="button" onclick={duplicateSelection} title="Duplicate (Ctrl D)">Copy</button>
-          <button type="button" class="danger" onclick={deleteSelection} title="Delete (Del)">Del</button>
-        </div>
-      </div>
-    </div>
+    <BoardCardMenu
+      left={cardMenuPos.left}
+      top={cardMenuPos.top}
+      bind:menuW={cardMenuW}
+      bind:menuH={cardMenuH}
+      activeColor={activeCardColor}
+      activeVariant={activeCardVariant}
+      activeSize={activeCardSize}
+      activeAlign={activeCardAlign}
+      {selectedCards}
+      {promotingId}
+      canPromote={Boolean(onPromoteCard)}
+      onColor={setSelectionColor}
+      onVariant={setCardVariant}
+      onSize={setCardTextSize}
+      onAlign={setCardAlign}
+      onEditLabel={startCardLabelEdit}
+      onPromote={(card) => void promoteCardToNote(card)}
+      onFront={() => reorderSelection(true)}
+      onBack={() => reorderSelection(false)}
+      onCopy={duplicateSelection}
+      onDelete={deleteSelection}
+      onCanvasFocus={keepCanvasFocus}
+    />
   {/if}
 
   {#if showLinkPicker}
-    <div class="link-picker" role="dialog" aria-label="Link object to board">
-      <input
-        class="link-search"
-        type="text"
-        placeholder="Search objects to embed…"
-        bind:value={linkQuery}
-        use:focusField
-        onkeydown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Escape") {
-            e.preventDefault();
-            showLinkPicker = false;
-            surface?.focus({ preventScroll: true });
-          } else if (e.key === "Enter" && linkCandidates.length > 0) {
-            e.preventDefault();
-            const c = viewCenterWorld();
-            addObjectRefAt(linkCandidates[0].id, c.x, c.y);
-          }
-        }}
-      />
-      <div class="link-list">
-        {#each linkCandidates as obj (obj.id)}
-          {@const t = typesById.get(obj.type_id)}
-          <button
-            type="button"
-            class="link-item"
-            onclick={() => {
-              const c = viewCenterWorld();
-              addObjectRefAt(obj.id, c.x, c.y);
-            }}
-          >
-            <span class="link-icon">
-              <Icon name={iconNameForTypeKey(t?.key)} size={13} color={typeColorForKey(t?.key)} />
-            </span>
-            <span class="link-title">{obj.title.trim() || "Untitled"}</span>
-            <span class="link-type">{t?.name ?? "Object"}</span>
-          </button>
-        {:else}
-          <div class="link-empty">No matching objects</div>
-        {/each}
-      </div>
-    </div>
+    <BoardLinkPicker
+      bind:query={linkQuery}
+      candidates={linkCandidates}
+      {typesById}
+      onPick={(objectId) => {
+        const c = viewCenterWorld();
+        addObjectRefAt(objectId, c.x, c.y);
+      }}
+      onClose={() => {
+        showLinkPicker = false;
+        surface?.focus({ preventScroll: true });
+      }}
+    />
   {/if}
 
   {#if objMenuPos}
-    <div
-      class="card-float-menu obj-float-menu"
-      role="toolbar"
-      aria-label="Object card actions"
-      tabindex="-1"
-      bind:offsetWidth={objMenuW}
-      bind:offsetHeight={objMenuH}
-      style={`left:${objMenuPos.left}px; top:${objMenuPos.top}px;`}
-      onpointerdown={keepCanvasFocus}
-    >
-      <div class="cfm-row">
-        <div class="cfm-swatches">
-          {#each BOARD_COLORS as c (c.id)}
-            <button
-              type="button"
-              class="cfm-swatch"
-              class:active-swatch={activeObjColor === c.id}
-              style={`background:${c.swatch}`}
-              title={c.label}
-              aria-label={`Object color ${c.label}`}
-              aria-pressed={activeObjColor === c.id}
-              onclick={() => setSelectionColor(c.id)}
-            ></button>
-          {/each}
-        </div>
-        <span class="cfm-sep"></span>
-        <div class="cfm-group">
-          {#if selectedObjRefs.length === 1 && objectsById.has(selectedObjRefs[0].objectId)}
-            <button
-              type="button"
-              onclick={() => onOpenObject?.(selectedObjRefs[0].objectId)}
-              title="Open linked object (double-click)"
-            >
-              Open ↗
-            </button>
-          {/if}
-          <button type="button" onclick={() => reorderSelection(true)} title="Bring to front">Front</button>
-          <button type="button" onclick={() => reorderSelection(false)} title="Send to back">Back</button>
-          <button type="button" onclick={duplicateSelection} title="Duplicate (Ctrl D)">Copy</button>
-          <button type="button" class="danger" onclick={deleteSelection} title="Delete (Del)">Del</button>
-        </div>
-      </div>
-    </div>
+    <BoardObjectMenu
+      left={objMenuPos.left}
+      top={objMenuPos.top}
+      bind:menuW={objMenuW}
+      bind:menuH={objMenuH}
+      activeColor={activeObjColor}
+      canOpen={selectedObjRefs.length === 1 && objectsById.has(selectedObjRefs[0].objectId)}
+      onOpen={() => {
+        const target = selectedObjRefs[0];
+        if (target) onOpenObject?.(target.objectId);
+      }}
+      onColor={setSelectionColor}
+      onFront={() => reorderSelection(true)}
+      onBack={() => reorderSelection(false)}
+      onCopy={duplicateSelection}
+      onDelete={deleteSelection}
+      onCanvasFocus={keepCanvasFocus}
+    />
   {/if}
 
   {#if showMoreMenu}
-    <div
-      class="more-menu"
-      role="menu"
-      aria-label="Board menu"
-      tabindex="-1"
-      style={`top: ${moreMenuPos.top}px; left: ${moreMenuPos.left}px;`}
-      onpointerdown={keepCanvasFocus}
-    >
-      <button
-        type="button"
-        role="menuitem"
-        onclick={() => {
-          showMoreMenu = false;
-          showFindBar = true;
-          findIndex = 0;
-        }}
-      >
-        <span>Find on board</span><kbd>Ctrl+F</kbd>
-      </button>
-      <button type="button" role="menuitem" onclick={() => { showMoreMenu = false; fitToContent(); }}>
-        <span>Fit to content</span><kbd>Shift+1</kbd>
-      </button>
-      <button type="button" role="menuitem" onclick={() => { showMoreMenu = false; showMinimap = !showMinimap; }}>
-        <span>{showMinimap ? "Hide minimap" : "Show minimap"}</span>
-      </button>
-      <div class="menu-sep"></div>
-      <button type="button" role="menuitem" disabled={exportingPng} onclick={handleExportPng}>
-        <span>{exportingPng ? "Exporting PNG…" : "Export PNG"}</span>
-      </button>
-      <button type="button" role="menuitem" onclick={handleExportJson}>
-        <span>Export JSON</span>
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        disabled={store.readOnly}
-        onclick={() => importInputEl?.click()}
-      >
-        <span>Import JSON…</span>
-      </button>
-    </div>
+    <BoardMoreMenu
+      left={moreMenuPos.left}
+      top={moreMenuPos.top}
+      {showMinimap}
+      {exportingPng}
+      readOnly={store.readOnly}
+      onFind={() => {
+        showMoreMenu = false;
+        showFindBar = true;
+        findIndex = 0;
+      }}
+      onFit={() => {
+        showMoreMenu = false;
+        fitToContent();
+      }}
+      onToggleMinimap={() => {
+        showMoreMenu = false;
+        showMinimap = !showMinimap;
+      }}
+      onExportPng={() => void handleExportPng()}
+      onExportJson={handleExportJson}
+      onImportJson={() => importInputEl?.click()}
+      onCanvasFocus={keepCanvasFocus}
+    />
   {/if}
 
   <input
@@ -2423,35 +2044,20 @@
   />
 
   {#if showFindBar}
-    <div class="find-bar" role="search" aria-label="Find on board">
-      <input
-        type="text"
-        placeholder="Find on board…"
-        bind:value={findQuery}
-        use:focusField
-        oninput={() => {
-          findIndex = 0;
-          if (findMatches.length > 0) jumpToElement(findMatches[0].id);
-        }}
-        onkeydown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Escape") {
-            e.preventDefault();
-            showFindBar = false;
-            surface?.focus({ preventScroll: true });
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            stepFindMatch(e.shiftKey ? -1 : 1);
-          }
-        }}
-      />
-      <span class="find-count">
-        {findQuery.trim() ? `${findMatches.length ? findIndex + 1 : 0}/${findMatches.length}` : ""}
-      </span>
-      <button type="button" title="Previous match" aria-label="Previous match" disabled={findMatches.length === 0} onclick={() => stepFindMatch(-1)}>↑</button>
-      <button type="button" title="Next match" aria-label="Next match" disabled={findMatches.length === 0} onclick={() => stepFindMatch(1)}>↓</button>
-      <button type="button" title="Close" aria-label="Close find" onclick={() => { showFindBar = false; surface?.focus({ preventScroll: true }); }}>×</button>
-    </div>
+    <BoardFindBar
+      bind:query={findQuery}
+      matchCount={findMatches.length}
+      activeIndex={findIndex}
+      onQueryChange={() => {
+        findIndex = 0;
+        if (findMatches.length > 0) jumpToElement(findMatches[0].id);
+      }}
+      onStep={stepFindMatch}
+      onClose={() => {
+        showFindBar = false;
+        surface?.focus({ preventScroll: true });
+      }}
+    />
   {/if}
 
   {#if showMinimap}
@@ -2464,44 +2070,18 @@
     />
   {/if}
 
-  <div class="board-controls" role="toolbar" aria-label="Board view controls" tabindex="-1" onpointerdown={keepCanvasFocus}>
-    <button
-      type="button"
-      class="ctl-text"
-      class:active={showMinimap}
-      aria-pressed={showMinimap}
-      title="Toggle minimap"
-      onclick={() => (showMinimap = !showMinimap)}
-    >
-      Map
-    </button>
-    <button
-      type="button"
-      class="ctl-text"
-      title="Fit to content (Shift+1)"
-      onclick={fitToContent}
-    >
-      Fit
-    </button>
-    <span class="sep"></span>
-    <button
-      type="button"
-      title="Zoom out (Ctrl -)"
-      aria-label="Zoom out"
-      disabled={vp.zoom <= MIN_ZOOM}
-      onclick={() => zoomCentered(1 / 1.2)}>−</button
-    >
-    <button type="button" class="zoom-readout" title="Reset view (Ctrl 0)" onclick={resetView}>
-      {zoomPercent}%
-    </button>
-    <button
-      type="button"
-      title="Zoom in (Ctrl +)"
-      aria-label="Zoom in"
-      disabled={vp.zoom >= MAX_ZOOM}
-      onclick={() => zoomCentered(1.2)}>+</button
-    >
-  </div>
+  <BoardControls
+    {showMinimap}
+    {zoomPercent}
+    canZoomOut={vp.zoom > MIN_ZOOM}
+    canZoomIn={vp.zoom < MAX_ZOOM}
+    onToggleMinimap={() => (showMinimap = !showMinimap)}
+    onFit={fitToContent}
+    onZoomOut={() => zoomCentered(1 / 1.2)}
+    onZoomIn={() => zoomCentered(1.2)}
+    onReset={resetView}
+    onCanvasFocus={keepCanvasFocus}
+  />
 </div>
 
 <style>
@@ -2582,24 +2162,28 @@
     pointer-events: auto;
     cursor: move;
   }
+
   .group-border-hit.top {
     left: 0;
     right: 0;
     top: calc(-5px * var(--inv));
     height: calc(10px * var(--inv));
   }
+
   .group-border-hit.bottom {
     left: 0;
     right: 0;
     bottom: calc(-5px * var(--inv));
     height: calc(10px * var(--inv));
   }
+
   .group-border-hit.left {
     top: 0;
     bottom: 0;
     left: calc(-5px * var(--inv));
     width: calc(10px * var(--inv));
   }
+
   .group-border-hit.right {
     top: 0;
     bottom: 0;
@@ -2672,16 +2256,19 @@
     top: calc(-6px * var(--inv));
     cursor: nwse-resize;
   }
+
   .resize-handle.ne {
     right: calc(-6px * var(--inv));
     top: calc(-6px * var(--inv));
     cursor: nesw-resize;
   }
+
   .resize-handle.sw {
     left: calc(-6px * var(--inv));
     bottom: calc(-6px * var(--inv));
     cursor: nesw-resize;
   }
+
   .resize-handle.se {
     right: calc(-6px * var(--inv));
     bottom: calc(-6px * var(--inv));
@@ -2807,16 +2394,19 @@
     top: calc(-32px * var(--inv));
     transform: translateX(-50%);
   }
+
   .connect-handle.bottom {
     left: 50%;
     bottom: calc(-20px * var(--inv));
     transform: translateX(-50%);
   }
+
   .connect-handle.left {
     top: 50%;
     left: calc(-20px * var(--inv));
     transform: translateY(-50%);
   }
+
   .connect-handle.right {
     top: 50%;
     right: calc(-20px * var(--inv));
@@ -2916,488 +2506,5 @@
     background: var(--bg-surface);
     color: var(--text-primary);
     font-size: 13px;
-  }
-
-  .board-toolbar,
-  .toolbar-subpanel,
-  .board-controls {
-    position: absolute;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 3px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    background: var(--bg-surface);
-  }
-
-  .board-toolbar {
-    top: 12px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: max-content;
-    max-width: calc(100% - 24px);
-    overflow-x: auto;
-    scrollbar-width: none;
-    box-shadow: var(--shadow-toolbar);
-    z-index: 12;
-  }
-
-  .toolbar-subpanel {
-    top: 56px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: max-content;
-    max-width: calc(100% - 24px);
-    overflow-x: auto;
-    scrollbar-width: none;
-    background: var(--bg-elevated);
-    backdrop-filter: blur(10px);
-    box-shadow: var(--shadow-toolbar);
-    z-index: 11;
-    animation: subpanel-in 120ms ease-out;
-  }
-
-  @keyframes subpanel-in {
-    from {
-      opacity: 0;
-      transform: translate(-50%, -4px);
-    }
-    to {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-  }
-
-  .subpanel-label {
-    font-size: 11.5px;
-    font-weight: 500;
-    color: var(--text-muted);
-    padding: 0 6px;
-    user-select: none;
-  }
-
-  .board-toolbar > *,
-  .toolbar-subpanel > * {
-    flex-shrink: 0;
-  }
-
-  .board-toolbar .draggable-tool:not(:disabled) {
-    cursor: grab;
-  }
-
-  .board-toolbar .draggable-tool:not(:disabled):active {
-    cursor: grabbing;
-  }
-
-  .board-controls {
-    right: 14px;
-    bottom: 14px;
-  }
-
-  .board-toolbar button,
-  .toolbar-subpanel button,
-  .board-controls button {
-    min-width: 30px;
-    height: 28px;
-    padding: 0 9px;
-    border-radius: var(--radius-sm);
-    color: var(--text-secondary);
-    font-size: 12.5px;
-    line-height: 1;
-  }
-
-  .board-controls button {
-    font-size: 15px;
-  }
-
-  .board-toolbar button.icon-btn {
-    width: 28px;
-    min-width: 28px;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .board-toolbar button:hover:not(:disabled),
-  .toolbar-subpanel button:hover:not(:disabled),
-  .board-controls button:hover:not(:disabled) {
-    background: var(--bg-surface-hover);
-    color: var(--text-primary);
-  }
-
-  .board-toolbar button.active,
-  .toolbar-subpanel button.active {
-    background: rgba(59, 130, 246, 0.22);
-    color: #93c5fd;
-  }
-
-  .toolbar-subpanel .size-btn {
-    min-width: 26px;
-    padding: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .toolbar-subpanel .size-dot {
-    border-radius: 50%;
-    background: currentColor;
-  }
-
-  .toolbar-subpanel button.active-swatch {
-    outline: 2px solid var(--accent-blue);
-    outline-offset: 2px;
-  }
-
-  .board-toolbar button:disabled,
-  .toolbar-subpanel button:disabled,
-  .board-controls button:disabled {
-    opacity: 0.35;
-    cursor: default;
-  }
-
-  .toolbar-subpanel .danger:hover:not(:disabled) {
-    color: #f87171;
-  }
-
-  .toolbar-subpanel .swatch {
-    min-width: 0;
-    width: 18px;
-    height: 18px;
-    padding: 0;
-    margin: 0 2px;
-    border-radius: 50%;
-    border: 1px solid rgba(var(--ink-rgb), 0.25);
-  }
-
-  .board-toolbar .sep,
-  .toolbar-subpanel .sep {
-    width: 1px;
-    height: 18px;
-    margin: 0 4px;
-    background: var(--border-strong);
-  }
-
-  /* ---- floating card styling menu ---- */
-  .card-float-menu {
-    position: absolute;
-    transform: translateX(-50%);
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 5px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    background: rgba(28, 28, 28, 0.96);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-    z-index: 10;
-    max-width: calc(100% - 24px);
-  }
-
-  .cfm-row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .cfm-swatches,
-  .cfm-group {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-
-  .cfm-sep {
-    width: 1px;
-    height: 16px;
-    margin: 0 2px;
-    background: var(--border-strong);
-    flex-shrink: 0;
-  }
-
-  .cfm-swatch {
-    width: 17px;
-    height: 17px;
-    min-width: 0;
-    padding: 0;
-    margin: 0 1.5px;
-    border-radius: 50%;
-    border: 1px solid rgba(var(--ink-rgb), 0.28);
-  }
-
-  .cfm-swatch.active-swatch {
-    outline: 2px solid var(--accent-blue);
-    outline-offset: 1.5px;
-  }
-
-  .card-float-menu button:not(.cfm-swatch) {
-    height: 24px;
-    padding: 0 6px;
-    border-radius: 5px;
-    color: var(--text-secondary);
-    font-size: 11.5px;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    white-space: nowrap;
-  }
-
-  .card-float-menu .cfm-compact {
-    min-width: 24px;
-    padding: 0 4px;
-  }
-
-  .card-float-menu button svg {
-    width: 13px;
-    height: 13px;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-  }
-
-  .card-float-menu button:not(.cfm-swatch):hover {
-    background: var(--bg-surface-hover);
-    color: var(--text-primary);
-  }
-
-  .card-float-menu button.active {
-    background: rgba(59, 130, 246, 0.22);
-    color: #93c5fd;
-  }
-
-  .card-float-menu button.danger:hover {
-    color: #f87171;
-  }
-
-  /* ---- link object picker ---- */
-  .link-picker {
-    position: absolute;
-    top: 52px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(320px, calc(100% - 24px));
-    max-height: 290px;
-    display: flex;
-    flex-direction: column;
-    padding: 6px;
-    gap: 6px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    background: rgba(24, 24, 24, 0.98);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
-    z-index: 20;
-  }
-
-  .link-search {
-    width: 100%;
-    padding: 6px 9px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-strong);
-    background: var(--bg-canvas);
-    color: var(--text-primary);
-    font: inherit;
-    font-size: 12.5px;
-    outline: none;
-  }
-
-  .link-search:focus {
-    border-color: var(--accent-blue);
-  }
-
-  .link-list {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    overflow-y: auto;
-    min-height: 0;
-  }
-
-  .link-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 8px;
-    border-radius: var(--radius-sm);
-    text-align: left;
-    font-size: 12.5px;
-    color: var(--text-primary);
-  }
-
-  .link-item:hover {
-    background: var(--bg-surface-hover);
-  }
-
-  .link-icon {
-    display: inline-flex;
-    align-items: center;
-    flex-shrink: 0;
-  }
-
-  .link-title {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .link-type {
-    font-size: 11px;
-    color: var(--text-muted);
-    flex-shrink: 0;
-  }
-
-  .link-empty {
-    padding: 12px 8px;
-    text-align: center;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .board-controls .zoom-readout {
-    min-width: 52px;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .board-controls .ctl-text {
-    font-size: 12px;
-    padding: 0 7px;
-    min-width: 0;
-  }
-
-  .board-controls .ctl-text.active {
-    background: rgba(59, 130, 246, 0.22);
-    color: #93c5fd;
-  }
-
-  .board-controls .sep {
-    width: 1px;
-    height: 16px;
-    margin: 0 3px;
-    background: var(--border-strong);
-  }
-
-  /* ---- more / export menu ---- */
-  .more-menu {
-    position: fixed;
-    min-width: 210px;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    padding: 5px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    background: rgba(24, 24, 24, 0.98);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
-    z-index: 60;
-  }
-
-  .more-menu button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 6px 9px;
-    border-radius: var(--radius-sm);
-    font-size: 12.5px;
-    color: var(--text-primary);
-    text-align: left;
-  }
-
-  .more-menu button:hover:not(:disabled) {
-    background: var(--bg-surface-hover);
-  }
-
-  .more-menu button:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-
-  .more-menu kbd {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--text-muted);
-    background: rgba(var(--ink-rgb), 0.06);
-    padding: 1px 5px;
-    border-radius: 4px;
-  }
-
-  .menu-sep {
-    height: 1px;
-    margin: 3px 4px;
-    background: var(--border-subtle);
-  }
-
-  .hidden-file-input {
-    display: none;
-  }
-
-  /* ---- find on board ---- */
-  .find-bar {
-    position: absolute;
-    top: 56px;
-    left: 50%;
-    transform: translateX(-50%);
-    min-width: 280px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 6px 4px 10px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-strong);
-    background: rgba(24, 24, 24, 0.98);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-    z-index: 20;
-  }
-
-  .find-bar input {
-    flex: 1 1 auto;
-    min-width: 180px;
-    background: transparent;
-    border: none;
-    outline: none;
-    color: var(--text-primary);
-    font: inherit;
-    font-size: 12.5px;
-    padding: 2px 5px;
-  }
-
-  .find-count {
-    font-size: 11px;
-    color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-    padding: 0 4px;
-    min-width: 28px;
-    text-align: center;
-  }
-
-  .find-bar button {
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border-radius: 5px;
-    color: var(--text-secondary);
-    font-size: 13px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .find-bar button:hover:not(:disabled) {
-    background: var(--bg-surface-hover);
-    color: var(--text-primary);
-  }
-
-  .find-bar button:disabled {
-    opacity: 0.35;
-    cursor: default;
   }
 </style>
