@@ -1,199 +1,29 @@
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use super::inspect::BoardMutationOp;
+use serde_json::json;
+use serde_json::Map;
+use serde_json::Value;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BoardSummary {
-    pub title: String,
-    pub schema_version: i64,
-    pub cards: Vec<Value>,
-    pub groups: Vec<Value>,
-    pub object_refs: Vec<Value>,
-    pub edges: Vec<Value>,
-    pub stroke_count: usize,
-    pub other_count: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-pub enum BoardMutationOp {
-    AddCard {
-        #[serde(default)]
-        id: Option<String>,
-        text: String,
-        #[serde(default)]
-        x: Option<f64>,
-        #[serde(default)]
-        y: Option<f64>,
-        #[serde(default)]
-        w: Option<f64>,
-        #[serde(default)]
-        h: Option<f64>,
-        #[serde(default)]
-        variant: Option<String>,
-        #[serde(default)]
-        color: Option<String>,
-        #[serde(default)]
-        label: Option<String>,
-    },
-    AddGroup {
-        #[serde(default)]
-        id: Option<String>,
-        label: String,
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
-        #[serde(default)]
-        color: Option<String>,
-    },
-    AddRef {
-        #[serde(default)]
-        id: Option<String>,
-        object_id: String,
-        #[serde(default)]
-        x: Option<f64>,
-        #[serde(default)]
-        y: Option<f64>,
-        #[serde(default)]
-        w: Option<f64>,
-        #[serde(default)]
-        h: Option<f64>,
-        #[serde(default)]
-        color: Option<String>,
-    },
-    Connect {
-        #[serde(default)]
-        id: Option<String>,
-        from_id: String,
-        #[serde(default)]
-        from_side: Option<String>,
-        to_id: String,
-        #[serde(default)]
-        to_side: Option<String>,
-        #[serde(default)]
-        label: Option<String>,
-        #[serde(default)]
-        color: Option<String>,
-    },
-    UpdateEl {
-        id: String,
-        #[serde(default)]
-        text: Option<String>,
-        #[serde(default)]
-        label: Option<String>,
-        #[serde(default)]
-        x: Option<f64>,
-        #[serde(default)]
-        y: Option<f64>,
-        #[serde(default)]
-        w: Option<f64>,
-        #[serde(default)]
-        h: Option<f64>,
-        #[serde(default)]
-        color: Option<String>,
-        #[serde(default)]
-        variant: Option<String>,
-    },
-    RemoveEl {
-        id: String,
-    },
-}
-
-/// Returns a compact semantic summary of a board document, omitting raw freehand stroke `points`
-/// arrays so AI agents don't waste thousands of tokens on coordinate streams.
-pub fn inspect_board_summary(
-    doc_json: &str,
-    fallback_title: &str,
-    fallback_version: i64,
-) -> Result<BoardSummary, String> {
-    let mut cards = Vec::new();
-    let mut groups = Vec::new();
-    let mut object_refs = Vec::new();
-    let mut edges = Vec::new();
-    let mut stroke_count = 0usize;
-    let mut other_count = 0usize;
-
-    if doc_json.trim().is_empty() {
-        return Ok(BoardSummary {
-            title: fallback_title.to_string(),
-            schema_version: fallback_version,
-            cards,
-            groups,
-            object_refs,
-            edges,
-            stroke_count,
-            other_count,
-        });
-    }
-
-    let val: Value =
-        serde_json::from_str(doc_json).map_err(|err| format!("invalid board JSON: {}", err))?;
-    let obj = val
-        .as_object()
-        .ok_or_else(|| "board JSON must be an object".to_string())?;
-
-    let schema_version = obj
-        .get("v")
-        .and_then(|v| v.as_i64())
-        .unwrap_or(fallback_version);
-    let title = obj
-        .get("title")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(fallback_title)
-        .to_string();
-
-    if let Some(elements) = obj.get("elements").and_then(|v| v.as_object()) {
-        for (id, el) in elements {
-            let Some(el_obj) = el.as_object() else {
-                other_count += 1;
-                continue;
-            };
-            let el_type = el_obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
-            let mut copy = el_obj.clone();
-            copy.entry("id".to_string())
-                .or_insert_with(|| Value::String(id.clone()));
-            match el_type {
-                "card" => cards.push(Value::Object(copy)),
-                "group" => groups.push(Value::Object(copy)),
-                "object" => object_refs.push(Value::Object(copy)),
-                "edge" => edges.push(Value::Object(copy)),
-                "stroke" => stroke_count += 1,
-                _ => other_count += 1,
-            }
-        }
-    }
-
-    Ok(BoardSummary {
-        title,
-        schema_version,
-        cards,
-        groups,
-        object_refs,
-        edges,
-        stroke_count,
-        other_count,
-    })
-}
-
-fn next_z_index(elements: &Map<String, Value>) -> String {
+pub fn next_z_index(elements: &Map<String, Value>) -> String {
     format!("a{}", elements.len())
 }
 
-fn gen_element_id(prefix: &str) -> String {
+pub fn gen_element_id(prefix: &str) -> String {
     let short = Uuid::new_v4().simple().to_string();
     format!("{}_{}", prefix, &short[..8])
 }
 
 /// Applies one or more semantic board mutation operations and returns `(canonical_doc_json, touched_ids)`.
 /// Preserves `viewport` if present in `doc_json` so `save_board` keeps the caller's camera intact.
-const AUTO_LAYOUT_START_X: f64 = 100.0;
-const AUTO_LAYOUT_START_Y: f64 = 100.0;
-const AUTO_LAYOUT_GAP: f64 = 40.0;
-const AUTO_LAYOUT_COLS: usize = 3;
+pub const AUTO_LAYOUT_START_X: f64 = 100.0;
 
-fn collect_bounding_rects(elements: &Map<String, Value>) -> Vec<(f64, f64, f64, f64)> {
+pub const AUTO_LAYOUT_START_Y: f64 = 100.0;
+
+pub const AUTO_LAYOUT_GAP: f64 = 40.0;
+
+pub const AUTO_LAYOUT_COLS: usize = 3;
+
+pub fn collect_bounding_rects(elements: &Map<String, Value>) -> Vec<(f64, f64, f64, f64)> {
     let mut rects = Vec::new();
     for val in elements.values() {
         let Some(obj) = val.as_object() else {
@@ -216,7 +46,7 @@ fn collect_bounding_rects(elements: &Map<String, Value>) -> Vec<(f64, f64, f64, 
     rects
 }
 
-fn rects_overlap(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
+pub fn rects_overlap(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
     let (ax, ay, aw, ah) = a;
     let (bx, by, bw, bh) = b;
     ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
@@ -224,7 +54,7 @@ fn rects_overlap(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
 
 /// Computes a non-overlapping `(x, y)` position when an agent omits one or both coordinates
 /// on `add_card` or `add_ref`, placing elements on a compact 3-column grid.
-fn resolve_auto_position(
+pub fn resolve_auto_position(
     elements: &Map<String, Value>,
     x: Option<f64>,
     y: Option<f64>,
@@ -525,153 +355,4 @@ pub fn apply_board_ops(
     let out = serde_json::to_string(&Value::Object(root))
         .map_err(|err| format!("failed to serialize board JSON: {}", err))?;
     Ok((out, touched_ids))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn board_ops_add_connect_update_remove_and_summarize_strokes() {
-        let initial = r#"{"v":1,"title":"Arch","viewport":{"x":10,"y":20,"zoom":1.2},"elements":{"s1":{"id":"s1","type":"stroke","z":"a0","x":0,"y":0,"w":10,"h":10,"points":[1,2,0.5,3,4,0.5],"size":2,"sim":true}}}"#;
-        let ops = vec![
-            BoardMutationOp::AddCard {
-                id: Some("c1".to_string()),
-                text: "API".to_string(),
-                x: Some(0.0),
-                y: Some(0.0),
-                w: None,
-                h: None,
-                variant: Some("sticky".to_string()),
-                color: Some("yellow".to_string()),
-                label: None,
-            },
-            BoardMutationOp::AddCard {
-                id: Some("c2".to_string()),
-                text: "DB".to_string(),
-                x: Some(300.0),
-                y: Some(0.0),
-                w: None,
-                h: None,
-                variant: None,
-                color: Some("blue".to_string()),
-                label: None,
-            },
-            BoardMutationOp::Connect {
-                id: Some("e1".to_string()),
-                from_id: "c1".to_string(),
-                from_side: None,
-                to_id: "c2".to_string(),
-                to_side: None,
-                label: Some("queries".to_string()),
-                color: None,
-            },
-        ];
-
-        let (updated, ids) = apply_board_ops(initial, "Arch", 1, &ops).expect("apply ops");
-        assert_eq!(ids, vec!["c1", "c2", "e1"]);
-
-        let summary = inspect_board_summary(&updated, "Arch", 1).expect("inspect");
-        assert_eq!(summary.cards.len(), 2);
-        assert_eq!(summary.edges.len(), 1);
-        assert_eq!(summary.stroke_count, 1);
-
-        let (after_rm, _) = apply_board_ops(
-            &updated,
-            "Arch",
-            1,
-            &[BoardMutationOp::RemoveEl {
-                id: "c1".to_string(),
-            }],
-        )
-        .expect("remove c1");
-        let summary2 = inspect_board_summary(&after_rm, "Arch", 1).expect("inspect after rm");
-        assert_eq!(summary2.cards.len(), 1);
-        assert_eq!(summary2.edges.len(), 0);
-    }
-
-    #[test]
-    fn board_ops_auto_layout_avoids_overlaps_on_omitted_coords() {
-        let ops = vec![
-            BoardMutationOp::AddCard {
-                id: Some("a1".to_string()),
-                text: "One".to_string(),
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                variant: None,
-                color: None,
-                label: None,
-            },
-            BoardMutationOp::AddCard {
-                id: Some("a2".to_string()),
-                text: "Two".to_string(),
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                variant: None,
-                color: None,
-                label: None,
-            },
-            BoardMutationOp::AddCard {
-                id: Some("a3".to_string()),
-                text: "Three".to_string(),
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                variant: None,
-                color: None,
-                label: None,
-            },
-            BoardMutationOp::AddCard {
-                id: Some("a4".to_string()),
-                text: "Four".to_string(),
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                variant: None,
-                color: None,
-                label: None,
-            },
-            BoardMutationOp::AddRef {
-                id: Some("r1".to_string()),
-                object_id: "00000000-0000-4000-8000-000000000001".to_string(),
-                x: None,
-                y: None,
-                w: None,
-                h: None,
-                color: None,
-            },
-        ];
-
-        let (doc, _) = apply_board_ops("", "Auto", 1, &ops).expect("apply auto ops");
-        let summary = inspect_board_summary(&doc, "Auto", 1).expect("inspect");
-        let mut rects = Vec::new();
-        for item in summary.cards.iter().chain(summary.object_refs.iter()) {
-            rects.push((
-                item["x"].as_f64().unwrap(),
-                item["y"].as_f64().unwrap(),
-                item["w"].as_f64().unwrap(),
-                item["h"].as_f64().unwrap(),
-            ));
-        }
-        assert_eq!(rects.len(), 5);
-        for i in 0..rects.len() {
-            for j in (i + 1)..rects.len() {
-                assert!(
-                    !rects_overlap(rects[i], rects[j]),
-                    "rects {:?} and {:?} overlap",
-                    rects[i],
-                    rects[j]
-                );
-            }
-        }
-        // Fourth card wraps onto row 2.
-        assert_eq!(rects[0].0, rects[3].0);
-        assert!(rects[3].1 > rects[0].1);
-    }
 }
