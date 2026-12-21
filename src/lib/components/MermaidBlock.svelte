@@ -1,13 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import Icon from "./Icon.svelte";
-  import LanguageIcon from "./LanguageIcon.svelte";
   import MermaidExpandModal from "./MermaidExpandModal.svelte";
-  import {
-    CODE_LANGUAGES,
-    highlightCode,
-    type CodeProps,
-  } from "$lib/codeHighlight";
+  import { type CodeLanguage, type CodeProps } from "$lib/codeHighlight";
   import {
     detectMermaidDiagramType,
     getMermaidCanvasBg,
@@ -15,6 +10,11 @@
     type MermaidRenderResult,
   } from "$lib/mermaid";
   import { themeState } from "$lib/settings.svelte";
+  import CodeEditor from "$lib/features/editor/code/CodeEditor.svelte";
+  import EditorFooterHint from "$lib/features/editor/code/EditorFooterHint.svelte";
+  import LanguagePicker from "$lib/features/editor/code/LanguagePicker.svelte";
+  import ZoomControls from "$lib/features/editor/code/ZoomControls.svelte";
+  import { copyTextToClipboard } from "$lib/features/editor/code/clipboard";
 
   interface Props {
     text: string;
@@ -30,6 +30,7 @@
 
   type ViewMode = "code" | "split" | "preview";
 
+  const MERMAID_LANG: CodeLanguage = "mermaid";
   const ZOOM_STEP = 25;
   const ZOOM_MIN = 50;
   const ZOOM_MAX = 250;
@@ -47,14 +48,13 @@
     onKeydown,
   }: Props = $props();
 
+  let editor = $state.raw<CodeEditor | null>(null);
+  let picker: LanguagePicker | null = null;
   let viewMode = $state<ViewMode>("preview");
   let zoomMode = $state<"fit" | "manual">("fit");
   let zoomPercent = $state(100);
 
-  let textareaEl: HTMLTextAreaElement | null = $state(null);
-  let langSearchEl: HTMLInputElement | null = $state(null);
   let langMenuOpen = $state(false);
-  let langQuery = $state("");
   let expanded = $state(false);
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -69,22 +69,9 @@
   let currentBlobUrl: string | null = null;
   let destroyed = false;
 
-  let tokens = $derived(highlightCode(text, "mermaid"));
   let diagramType = $derived(detectMermaidDiagramType(text));
   let lineCount = $derived(Math.max(1, text.split("\n").length));
   let canvasBg = $derived(getMermaidCanvasBg(themeState.resolved));
-  let effectiveLineNumbers = true;
-
-  let filteredLanguages = $derived.by(() => {
-    const q = langQuery.trim().toLowerCase();
-    if (!q) return CODE_LANGUAGES;
-    return CODE_LANGUAGES.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.short.toLowerCase().includes(q) ||
-        item.aliases.some((a) => a.includes(q))
-    );
-  });
 
   function revokeCurrentBlob() {
     if (currentBlobUrl) {
@@ -168,17 +155,14 @@
       viewMode = "split";
     }
     await tick();
-    if (!textareaEl) return;
-    textareaEl.focus();
-    const pos = toEnd ? textareaEl.value.length : 0;
-    textareaEl.setSelectionRange(pos, pos);
+    await editor?.focus(toEnd);
   }
 
   async function setViewMode(next: ViewMode) {
     viewMode = next;
     if (next === "code" || next === "split") {
       await tick();
-      textareaEl?.focus();
+      await editor?.focus(null);
     }
   }
 
@@ -210,46 +194,13 @@
     }
   }
 
-  function handleWindowClick() {
-    if (langMenuOpen) {
-      langMenuOpen = false;
-      langQuery = "";
-    }
-  }
-
-  async function toggleLangMenu(e: MouseEvent) {
-    e.stopPropagation();
-    if (langMenuOpen) {
-      langMenuOpen = false;
-      langQuery = "";
-      return;
-    }
-    langMenuOpen = true;
-    langQuery = "";
-    await tick();
-    langSearchEl?.focus();
-  }
-
-  function selectLanguage(langId: string) {
+  function selectLanguage(langId: CodeLanguage) {
     onChangeProps({ language: langId === "plaintext" ? "" : langId });
-    langMenuOpen = false;
-    langQuery = "";
   }
 
   async function copySource(e: MouseEvent) {
     e.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const helper = document.createElement("textarea");
-      helper.value = text;
-      helper.style.position = "fixed";
-      helper.style.opacity = "0";
-      document.body.appendChild(helper);
-      helper.select();
-      document.execCommand("copy");
-      document.body.removeChild(helper);
-    }
+    await copyTextToClipboard(text);
     copied = true;
     if (copyTimer) clearTimeout(copyTimer);
     copyTimer = setTimeout(() => {
@@ -258,153 +209,38 @@
     }, 1600);
   }
 
-  function handleCodeInput(e: Event) {
-    const el = e.currentTarget as HTMLTextAreaElement;
-    onChangeText(el.value);
-  }
-
-  function handleCodeKeydown(e: KeyboardEvent) {
+  function handleEditorKeydown(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "e") {
       e.preventDefault();
       e.stopPropagation();
       expanded = !expanded;
       return;
     }
-
-    if (e.key === "Escape" && langMenuOpen) {
+    if (e.key === "Escape" && picker?.close()) {
       e.preventDefault();
       e.stopPropagation();
-      langMenuOpen = false;
-      langQuery = "";
       return;
     }
-
-    if (e.key === "Tab" && textareaEl) {
-      e.preventDefault();
-      const indent = "  ";
-      const start = textareaEl.selectionStart ?? 0;
-      const end = textareaEl.selectionEnd ?? start;
-      const value = textareaEl.value;
-
-      if (!e.shiftKey) {
-        if (start === end) {
-          const next = value.slice(0, start) + indent + value.slice(end);
-          onChangeText(next);
-          void tick().then(() => {
-            textareaEl?.setSelectionRange(start + indent.length, start + indent.length);
-          });
-        } else {
-          const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-          const block = value.slice(lineStart, end);
-          const lines = block.split("\n");
-          const indented = lines.map((l) => indent + l).join("\n");
-          const next = value.slice(0, lineStart) + indented + value.slice(end);
-          onChangeText(next);
-          void tick().then(() => {
-            textareaEl?.setSelectionRange(
-              start + indent.length,
-              end + indent.length * lines.length
-            );
-          });
-        }
-      } else {
-        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-        const block = value.slice(lineStart, end);
-        const lines = block.split("\n");
-        let firstRemoved = 0;
-        let totalRemoved = 0;
-        const outdented = lines
-          .map((l, idx) => {
-            const match = l.match(/^ {1,2}|^\t/);
-            const removed = match ? match[0].length : 0;
-            if (idx === 0) firstRemoved = removed;
-            totalRemoved += removed;
-            return l.slice(removed);
-          })
-          .join("\n");
-        if (totalRemoved > 0) {
-          const next = value.slice(0, lineStart) + outdented + value.slice(end);
-          onChangeText(next);
-          void tick().then(() => {
-            textareaEl?.setSelectionRange(
-              Math.max(lineStart, start - firstRemoved),
-              Math.max(lineStart, end - totalRemoved)
-            );
-          });
-        }
-      }
-      return;
-    }
-
     onKeydown(e);
   }
 </script>
-
-<svelte:window onclick={handleWindowClick} />
 
 <div
   class={`mmd-card mode-${viewMode}`}
   class:is-focused={focused}
   class:menu-open={langMenuOpen}
-  style={`--cb-font-size: 13px; --mmd-canvas-bg: ${canvasBg};`}
+  style={`--cb-font-size: 13px; --mmd-canvas-bg: ${canvasBg}; --cb-gutter-min: 36px; --cb-selection: rgba(255, 54, 112, 0.24);`}
 >
   <div class="mmd-header">
     <div class="mmd-header-left">
-      <div class="popover-anchor">
-        <button
-          type="button"
-          class="lang-trigger"
-          class:active={langMenuOpen}
-          title="Select language"
-          onclick={toggleLangMenu}
-        >
-          <LanguageIcon lang="mermaid" size={15} />
-          <span class="lang-label">Mermaid</span>
-          <Icon name="chevron-down" size={12} />
-        </button>
-
-        {#if langMenuOpen}
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="cb-popover lang-popover" onclick={(e) => e.stopPropagation()}>
-            <input
-              bind:this={langSearchEl}
-              type="text"
-              class="lang-search"
-              placeholder="Filter language..."
-              bind:value={langQuery}
-              onkeydown={(e) => {
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  langMenuOpen = false;
-                  langQuery = "";
-                } else if (e.key === "Enter" && filteredLanguages.length > 0) {
-                  e.preventDefault();
-                  selectLanguage(filteredLanguages[0].id);
-                }
-              }}
-            />
-            <div class="lang-list">
-              {#if filteredLanguages.length === 0}
-                <div class="lang-empty">No matching language</div>
-              {:else}
-                {#each filteredLanguages as item (item.id)}
-                  <button
-                    type="button"
-                    class="lang-option"
-                    class:selected={item.id === "mermaid"}
-                    onclick={() => selectLanguage(item.id)}
-                  >
-                    <LanguageIcon lang={item.id} size={15} />
-                    <span class="lang-opt-name">{item.label}</span>
-                    <span class="lang-opt-short">{item.short}</span>
-                  </button>
-                {/each}
-              {/if}
-            </div>
-          </div>
-        {/if}
-      </div>
+      <LanguagePicker
+        bind:this={picker}
+        bind:open={langMenuOpen}
+        language={MERMAID_LANG}
+        label="Mermaid"
+        variant="mermaid"
+        onSelect={selectLanguage}
+      />
 
       <span class="diagram-badge">{diagramType}</span>
 
@@ -493,47 +329,19 @@
   <div class="mmd-body" class:split={viewMode === "split"}>
     {#if viewMode === "code" || viewMode === "split"}
       <div class="mmd-code-pane">
-        <div class="code-body-inner" class:has-gutter={effectiveLineNumbers}>
-          {#if effectiveLineNumbers}
-            <div class="code-line-numbers" aria-hidden="true">
-              {#each { length: lineCount } as _, i}
-                <span class="ln">{i + 1}</span>
-              {/each}
-            </div>
-          {/if}
-
-          <div class="code-scroll">
-            <div class="code-grid">
-              <pre
-                class="code-layer code-highlight"
-                aria-hidden="true"
-              >{#each tokens as tok}<span class="tok tok-{tok.kind}">{tok.text}</span>{/each}{#if text.length === 0 || text.endsWith("\n")}{"\u00a0"}{/if}</pre>
-
-              <textarea
-                bind:this={textareaEl}
-                class="code-layer code-textarea"
-                rows={lineCount}
-                spellcheck="false"
-                autocapitalize="off"
-                autocomplete="off"
-                autocorrect="off"
-                placeholder={placeholder || "flowchart LR\n    A --> B"}
-                value={text}
-                oninput={handleCodeInput}
-                onfocus={onFocus}
-                onblur={onBlur}
-                onkeydown={handleCodeKeydown}
-              ></textarea>
-            </div>
-          </div>
-        </div>
-
+        <CodeEditor
+          bind:this={editor}
+          {text}
+          language="mermaid"
+          placeholder={placeholder || "flowchart LR\n    A --> B"}
+          rows={lineCount}
+          onInput={onChangeText}
+          onKeydown={handleEditorKeydown}
+          {onFocus}
+          {onBlur}
+        />
         {#if focused}
-          <div class="code-footer-hint" aria-hidden="true">
-            <span>Tab indent</span>
-            <span class="hint-sep">·</span>
-            <span>Ctrl+Enter next block</span>
-          </div>
+          <EditorFooterHint />
         {/if}
       </div>
     {/if}
@@ -581,35 +389,18 @@
         </div>
 
         {#if rendered}
-          <div class="zoom-bar" role="group" aria-label="Diagram zoom">
-            <button
-              type="button"
-              class="zoom-btn"
-              title="Zoom out"
-              disabled={zoomMode === "manual" && zoomPercent <= ZOOM_MIN}
-              onclick={zoomOut}
-            >
-              <Icon name="minus" size={12} />
-            </button>
-            <button
-              type="button"
-              class="zoom-readout"
-              class:is-active={zoomMode === "fit"}
-              title={zoomMode === "fit" ? "Reset to 100%" : "Fit to panel"}
-              onclick={toggleFitZoom}
-            >
-              {zoomMode === "fit" ? "Fit" : `${zoomPercent}%`}
-            </button>
-            <button
-              type="button"
-              class="zoom-btn"
-              title="Zoom in"
-              disabled={zoomMode === "manual" && zoomPercent >= ZOOM_MAX}
-              onclick={zoomIn}
-            >
-              <Icon name="plus" size={12} />
-            </button>
-          </div>
+          <ZoomControls
+            variant="inline"
+            readout={zoomMode === "fit" ? "Fit" : `${zoomPercent}%`}
+            readoutActive={zoomMode === "fit"}
+            readoutTitle={zoomMode === "fit" ? "Reset to 100%" : "Fit to panel"}
+            canZoomOut={!(zoomMode === "manual" && zoomPercent <= ZOOM_MIN)}
+            canZoomIn={!(zoomMode === "manual" && zoomPercent >= ZOOM_MAX)}
+            onZoomOut={zoomOut}
+            onZoomIn={zoomIn}
+            onReadoutClick={toggleFitZoom}
+            ariaLabel="Diagram zoom"
+          />
         {/if}
 
         {#if renderError}
@@ -689,34 +480,6 @@
 
   .mmd-header-left {
     flex: 1;
-  }
-
-  .popover-anchor {
-    position: relative;
-  }
-
-  .lang-trigger {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 7px;
-    border-radius: 6px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--cb-fg);
-    font-size: 12px;
-    font-weight: 550;
-    cursor: pointer;
-    transition:
-      background-color var(--dur-fast) var(--ease-out),
-      border-color var(--dur-fast) var(--ease-out);
-  }
-
-  .lang-trigger:hover,
-  .lang-trigger.active {
-    background: rgba(var(--ink-rgb), 0.07);
-    border-color: rgba(var(--ink-rgb), 0.1);
   }
 
   .diagram-badge {
@@ -816,80 +579,6 @@
     border-color: rgba(158, 206, 106, 0.4);
   }
 
-  /* Language dropdown popover */
-  .cb-popover {
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 0;
-    z-index: 40;
-    width: 224px;
-    padding: 6px;
-    border-radius: 10px;
-    background: #1d1e24;
-    border: 1px solid rgba(var(--ink-rgb), 0.12);
-    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
-  }
-
-  .lang-search {
-    width: 100%;
-    height: 28px;
-    padding: 0 8px;
-    margin-bottom: 6px;
-    border-radius: 6px;
-    border: 1px solid rgba(var(--ink-rgb), 0.09);
-    background: rgba(0, 0, 0, 0.25);
-    color: var(--text-primary);
-    font-size: 12px;
-    outline: none;
-  }
-
-  .lang-list {
-    max-height: 240px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-
-  .lang-empty {
-    padding: 10px 8px;
-    color: var(--text-muted);
-    font-size: 12px;
-    text-align: center;
-  }
-
-  .lang-option {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 6px 8px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text-secondary);
-    font-size: 12px;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .lang-option:hover,
-  .lang-option.selected {
-    background: rgba(var(--ink-rgb), 0.08);
-    color: var(--text-primary);
-  }
-
-  .lang-opt-name {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .lang-opt-short {
-    font-family: var(--font-mono);
-    font-size: 10px;
-    color: var(--text-muted);
-  }
-
   /* Main body layout */
   .mmd-body {
     display: grid;
@@ -911,174 +600,6 @@
 
   .mmd-body.split .mmd-code-pane {
     border-right: 1px solid rgba(var(--ink-rgb), 0.07);
-  }
-
-  .code-body-inner {
-    display: flex;
-    align-items: stretch;
-    padding: 12px 14px;
-    flex: 1;
-  }
-
-  .code-body-inner.has-gutter {
-    padding-left: 0;
-  }
-
-  .code-line-numbers {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    min-width: 36px;
-    padding: 0 10px 0 6px;
-    margin-right: 10px;
-    border-right: 1px solid rgba(var(--ink-rgb), 0.06);
-    color: var(--cb-gutter);
-    font-family: var(--font-mono);
-    font-size: var(--cb-font-size, 13px);
-    line-height: 1.6;
-    font-variant-numeric: tabular-nums;
-    user-select: none;
-    flex-shrink: 0;
-  }
-
-  .ln {
-    display: block;
-    height: 1.6em;
-  }
-
-  .code-scroll {
-    flex: 1;
-    min-width: 0;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-
-  .code-scroll.wrap {
-    overflow-x: hidden;
-  }
-
-  .code-grid {
-    display: grid;
-    min-width: 100%;
-    width: max-content;
-  }
-
-  .code-grid.wrap {
-    width: 100%;
-  }
-
-  .code-layer {
-    grid-area: 1 / 1;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    font-family: var(--font-mono);
-    font-size: var(--cb-font-size, 13px);
-    line-height: 1.6;
-    letter-spacing: 0;
-    font-variant-ligatures: none;
-    tab-size: 2;
-    white-space: pre;
-    word-break: normal;
-    overflow-wrap: normal;
-    min-width: 100%;
-    min-height: 1.6em;
-    box-sizing: border-box;
-  }
-
-  .code-grid.wrap .code-layer {
-    white-space: pre-wrap;
-    overflow-wrap: break-word;
-  }
-
-  .code-highlight {
-    color: var(--cb-fg);
-    pointer-events: none;
-    user-select: none;
-    overflow: hidden;
-  }
-
-  .code-textarea {
-    color: transparent;
-    caret-color: var(--cb-fg);
-    background: transparent;
-    outline: none;
-    resize: none;
-    overflow: hidden;
-    width: 100%;
-    height: 100%;
-    -webkit-text-fill-color: transparent;
-  }
-
-  .code-textarea::selection {
-    background: rgba(255, 54, 112, 0.24);
-  }
-
-  .code-textarea::placeholder {
-    color: var(--cb-gutter);
-    -webkit-text-fill-color: var(--cb-gutter);
-    opacity: 0.72;
-  }
-
-  .tok-plain {
-    color: var(--cb-fg);
-  }
-  .tok-keyword {
-    color: var(--tok-keyword);
-  }
-  .tok-string {
-    color: var(--tok-string);
-  }
-  .tok-comment {
-    color: var(--tok-comment);
-    font-style: italic;
-  }
-  .tok-number {
-    color: var(--tok-number);
-  }
-  .tok-fn {
-    color: var(--tok-fn);
-  }
-  .tok-type {
-    color: var(--tok-type);
-  }
-  .tok-prop {
-    color: var(--tok-prop);
-  }
-  .tok-operator {
-    color: var(--tok-operator);
-  }
-  .tok-punct {
-    color: var(--tok-punct);
-  }
-  .tok-tag {
-    color: var(--tok-tag);
-  }
-  .tok-attr {
-    color: var(--tok-attr);
-  }
-  .tok-builtin {
-    color: var(--tok-builtin);
-  }
-  .tok-var {
-    color: var(--tok-var);
-  }
-
-  .code-footer-hint {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 5px;
-    padding: 0 12px 7px;
-    font-size: 10.5px;
-    color: var(--cb-gutter);
-    opacity: 0.85;
-    user-select: none;
-    pointer-events: none;
-  }
-
-  .hint-sep {
-    opacity: 0.5;
   }
 
   /* Preview Canvas */
@@ -1143,69 +664,6 @@
     background: rgba(var(--ink-rgb), 0.12);
   }
 
-  /* Floating zoom pill */
-  .zoom-bar {
-    position: absolute;
-    right: 10px;
-    bottom: 8px;
-    display: inline-flex;
-    align-items: center;
-    gap: 1px;
-    padding: 2px;
-    border-radius: 7px;
-    background: rgba(16, 17, 22, 0.82);
-    border: 1px solid rgba(var(--ink-rgb), 0.09);
-    backdrop-filter: blur(8px);
-    opacity: 0.65;
-    transition: opacity var(--dur-fast) var(--ease-out);
-  }
-
-  .mmd-preview-pane:hover .zoom-bar,
-  .mmd-card.is-focused .zoom-bar,
-  .zoom-bar:focus-within {
-    opacity: 1;
-  }
-
-  .zoom-btn,
-  .zoom-readout {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 21px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--cb-fg);
-    font-size: 11px;
-    cursor: pointer;
-    transition: background-color var(--dur-fast) var(--ease-out);
-  }
-
-  .zoom-btn {
-    width: 21px;
-  }
-
-  .zoom-readout {
-    min-width: 38px;
-    padding: 0 6px;
-    font-variant-numeric: tabular-nums;
-    font-weight: 500;
-  }
-
-  .zoom-readout.is-active {
-    color: #ff8fb0;
-  }
-
-  .zoom-btn:hover:not(:disabled),
-  .zoom-readout:hover {
-    background: rgba(var(--ink-rgb), 0.1);
-  }
-
-  .zoom-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
-  }
-
   .mmd-error-bar {
     display: flex;
     align-items: center;
@@ -1234,5 +692,16 @@
       border-right: 0;
       border-bottom: 1px solid rgba(var(--ink-rgb), 0.07);
     }
+  }
+
+  .mmd-code-pane :global(.code-body-inner) {
+    align-items: stretch;
+    flex: 1;
+  }
+
+  .mmd-preview-pane:hover :global(.zoom-bar),
+  .mmd-card.is-focused :global(.zoom-bar),
+  .mmd-card :global(.zoom-bar:focus-within) {
+    opacity: 1;
   }
 </style>

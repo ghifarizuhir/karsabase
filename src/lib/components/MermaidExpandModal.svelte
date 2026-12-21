@@ -4,7 +4,7 @@
   import { cubicOut } from "svelte/easing";
   import Icon from "./Icon.svelte";
   import LanguageIcon from "./LanguageIcon.svelte";
-  import { highlightCode, type CodeProps } from "$lib/codeHighlight";
+  import { type CodeProps } from "$lib/codeHighlight";
   import {
     copyMermaidPng,
     copyMermaidSvg,
@@ -18,6 +18,10 @@
     type MermaidTemplate,
   } from "$lib/mermaidTemplates";
   import { appSettings, updateSettings } from "$lib/settings.svelte";
+  import CodeEditor from "$lib/features/editor/code/CodeEditor.svelte";
+  import ZoomControls from "$lib/features/editor/code/ZoomControls.svelte";
+  import { copyTextToClipboard } from "$lib/features/editor/code/clipboard";
+  import { createPanZoom } from "$lib/features/editor/code/usePanZoom.svelte";
 
   interface Props {
     text: string;
@@ -36,7 +40,6 @@
 
   const ZOOM_MIN = 0.2;
   const ZOOM_MAX = 4;
-  const ZOOM_STEP = 1.25;
   const DEFAULT_SPLIT_PCT = 38;
   const SPLIT_MIN_PCT = 22;
   const SPLIT_MAX_PCT = 74;
@@ -58,19 +61,8 @@
   let splitPct = $state(appSettings.mermaidSplitPct || DEFAULT_SPLIT_PCT);
   let isResizing = $state(false);
 
-  let zoomMode = $state<"fit" | "manual">("fit");
-  let manualScale = $state(1);
-  let panX = $state(0);
-  let panY = $state(0);
-  let isPanning = $state(false);
-
-  let canvasW = $state(640);
-  let canvasH = $state(480);
-
   let bodyEl: HTMLDivElement | null = $state(null);
-  let canvasEl: HTMLDivElement | null = $state(null);
-  let textareaEl: HTMLTextAreaElement | null = $state(null);
-  let resizeObserver: ResizeObserver | null = null;
+  let editor = $state.raw<CodeEditor | null>(null);
 
   let copied = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -82,6 +74,10 @@
   let exporting = $state(false);
   let exportNotice = $state<{ kind: "ok" | "err"; text: string } | null>(null);
   let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const panZoom = createPanZoom(() =>
+    rendered ? { width: rendered.width, height: rendered.height } : null
+  );
 
   let groupedTemplates = $derived.by(() => {
     const q = templateQuery.trim().toLowerCase();
@@ -100,32 +96,7 @@
     })).filter((group) => group.items.length > 0);
   });
 
-  let panDrag: {
-    pointerId: number;
-    startX: number;
-    startY: number;
-    origPanX: number;
-    origPanY: number;
-    moved: boolean;
-  } | null = null;
-
-  let tokens = $derived(highlightCode(text, "mermaid"));
   let lineCount = $derived(Math.max(1, text.split("\n").length));
-  let effectiveLineNumbers = true;
-
-  let fitScale = $derived.by(() => {
-    if (!rendered || rendered.width <= 0 || rendered.height <= 0) return 1;
-    const availW = Math.max(120, canvasW - 56);
-    const availH = Math.max(120, canvasH - 72);
-    const raw = Math.min(availW / rendered.width, availH / rendered.height);
-    return Math.min(1.15, Math.max(ZOOM_MIN, raw));
-  });
-
-  let activeScale = $derived(zoomMode === "fit" ? fitScale : manualScale);
-  let zoomPercent = $derived(Math.round(activeScale * 100));
-  let isTransformed = $derived(
-    zoomMode === "manual" || panX !== 0 || panY !== 0
-  );
 
   function portal(node: HTMLElement) {
     document.body.appendChild(node);
@@ -136,53 +107,10 @@
     };
   }
 
-  function observeCanvas(el: HTMLDivElement) {
-    canvasEl = el;
-    const updateSize = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0) canvasW = rect.width;
-      if (rect.height > 0) canvasH = rect.height;
-    };
-    updateSize();
-    resizeObserver = new ResizeObserver(updateSize);
-    resizeObserver.observe(el);
-    return {
-      destroy() {
-        resizeObserver?.disconnect();
-        resizeObserver = null;
-        if (canvasEl === el) canvasEl = null;
-      },
-    };
-  }
-
-  function attachWheel(el: HTMLDivElement) {
-    const handler = (e: WheelEvent) => {
-      if (!rendered) return;
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-        const base = zoomMode === "fit" ? fitScale : manualScale;
-        const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, base * factor));
-        zoomMode = "manual";
-        manualScale = next;
-      } else if (zoomMode === "manual") {
-        e.preventDefault();
-        panX -= e.deltaX;
-        panY -= e.deltaY;
-      }
-    };
-    el.addEventListener("wheel", handler, { passive: false });
-    return {
-      destroy() {
-        el.removeEventListener("wheel", handler);
-      },
-    };
-  }
-
   onMount(() => {
     void tick().then(() => {
       if (viewMode === "split" || viewMode === "code") {
-        textareaEl?.focus();
+        void editor?.focus(null);
       }
     });
   });
@@ -190,7 +118,6 @@
   onDestroy(() => {
     if (copyTimer) clearTimeout(copyTimer);
     if (noticeTimer) clearTimeout(noticeTimer);
-    resizeObserver?.disconnect();
   });
 
   function showNotice(kind: "ok" | "err", text: string) {
@@ -270,7 +197,7 @@
   function applyTemplateNow(tpl: MermaidTemplate) {
     onChangeText(tpl.code);
     closeTemplateMenu();
-    resetView();
+    panZoom.resetView();
     if (viewMode === "preview") {
       viewMode = "split";
     }
@@ -303,17 +230,17 @@
       }
       if (!e.shiftKey && e.key === "0") {
         e.preventDefault();
-        resetView();
+        panZoom.resetView();
         return;
       }
       if (e.key === "=" || e.key === "+") {
         e.preventDefault();
-        zoomIn();
+        panZoom.zoomIn();
         return;
       }
       if (e.key === "-" || e.key === "_") {
         e.preventDefault();
-        zoomOut();
+        panZoom.zoomOut();
         return;
       }
     }
@@ -342,82 +269,8 @@
     viewMode = next;
     if (next === "code" || next === "split") {
       await tick();
-      textareaEl?.focus();
+      void editor?.focus(null);
     }
-  }
-
-  function resetView() {
-    zoomMode = "fit";
-    manualScale = 1;
-    panX = 0;
-    panY = 0;
-  }
-
-  function zoomIn() {
-    const base = zoomMode === "fit" ? fitScale : manualScale;
-    zoomMode = "manual";
-    manualScale = Math.min(ZOOM_MAX, base * ZOOM_STEP);
-  }
-
-  function zoomOut() {
-    const base = zoomMode === "fit" ? fitScale : manualScale;
-    zoomMode = "manual";
-    manualScale = Math.max(ZOOM_MIN, base / ZOOM_STEP);
-  }
-
-  function toggleFitOr100() {
-    if (zoomMode === "fit") {
-      zoomMode = "manual";
-      manualScale = 1;
-      panX = 0;
-      panY = 0;
-    } else {
-      resetView();
-    }
-  }
-
-  // Pan pointer handlers
-  function handleCanvasPointerDown(e: PointerEvent) {
-    if (e.button !== 0 || !rendered) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest("button")) return;
-    const el = e.currentTarget as HTMLDivElement;
-    el.setPointerCapture(e.pointerId);
-    panDrag = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      origPanX: panX,
-      origPanY: panY,
-      moved: false,
-    };
-    isPanning = true;
-  }
-
-  function handleCanvasPointerMove(e: PointerEvent) {
-    if (!panDrag || panDrag.pointerId !== e.pointerId) return;
-    const dx = e.clientX - panDrag.startX;
-    const dy = e.clientY - panDrag.startY;
-    if (!panDrag.moved && Math.hypot(dx, dy) < 2) return;
-    if (!panDrag.moved) {
-      panDrag.moved = true;
-      if (zoomMode === "fit") {
-        manualScale = fitScale;
-        zoomMode = "manual";
-      }
-    }
-    panX = panDrag.origPanX + dx;
-    panY = panDrag.origPanY + dy;
-  }
-
-  function handleCanvasPointerUp(e: PointerEvent) {
-    if (!panDrag || panDrag.pointerId !== e.pointerId) return;
-    const el = e.currentTarget as HTMLDivElement;
-    if (el.hasPointerCapture(e.pointerId)) {
-      el.releasePointerCapture(e.pointerId);
-    }
-    panDrag = null;
-    isPanning = false;
   }
 
   // Split divider resize pointer handlers
@@ -448,89 +301,13 @@
   }
 
   async function copySource() {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const helper = document.createElement("textarea");
-      helper.value = text;
-      helper.style.position = "fixed";
-      helper.style.opacity = "0";
-      document.body.appendChild(helper);
-      helper.select();
-      document.execCommand("copy");
-      document.body.removeChild(helper);
-    }
+    await copyTextToClipboard(text);
     copied = true;
     if (copyTimer) clearTimeout(copyTimer);
     copyTimer = setTimeout(() => {
       copied = false;
       copyTimer = null;
     }, 1600);
-  }
-
-  function handleCodeInput(e: Event) {
-    onChangeText((e.currentTarget as HTMLTextAreaElement).value);
-  }
-
-  function handleCodeKeydown(e: KeyboardEvent) {
-    if (e.key === "Tab" && textareaEl) {
-      e.preventDefault();
-      const indent = "  ";
-      const start = textareaEl.selectionStart ?? 0;
-      const end = textareaEl.selectionEnd ?? start;
-      const value = textareaEl.value;
-
-      if (!e.shiftKey) {
-        if (start === end) {
-          const next = value.slice(0, start) + indent + value.slice(end);
-          onChangeText(next);
-          void tick().then(() => {
-            textareaEl?.setSelectionRange(
-              start + indent.length,
-              start + indent.length
-            );
-          });
-        } else {
-          const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-          const block = value.slice(lineStart, end);
-          const lines = block.split("\n");
-          const indented = lines.map((l) => indent + l).join("\n");
-          const next = value.slice(0, lineStart) + indented + value.slice(end);
-          onChangeText(next);
-          void tick().then(() => {
-            textareaEl?.setSelectionRange(
-              start + indent.length,
-              end + indent.length * lines.length
-            );
-          });
-        }
-      } else {
-        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-        const block = value.slice(lineStart, end);
-        const lines = block.split("\n");
-        let firstRemoved = 0;
-        let totalRemoved = 0;
-        const outdented = lines
-          .map((l, idx) => {
-            const match = l.match(/^ {1,2}|^\t/);
-            const removed = match ? match[0].length : 0;
-            if (idx === 0) firstRemoved = removed;
-            totalRemoved += removed;
-            return l.slice(removed);
-          })
-          .join("\n");
-        if (totalRemoved > 0) {
-          const next = value.slice(0, lineStart) + outdented + value.slice(end);
-          onChangeText(next);
-          void tick().then(() => {
-            textareaEl?.setSelectionRange(
-              Math.max(lineStart, start - firstRemoved),
-              Math.max(lineStart, end - totalRemoved)
-            );
-          });
-        }
-      }
-    }
   }
 </script>
 
@@ -552,7 +329,7 @@
     aria-modal="true"
     aria-label="Mermaid diagram editor"
     tabindex="-1"
-    style={`--cb-font-size: 13px; --mmd-canvas-bg: ${canvasBg};`}
+    style={`--cb-font-size: 13px; --mmd-canvas-bg: ${canvasBg}; --cb-selection: rgba(255, 54, 112, 0.25);`}
     onclick={(e) => e.stopPropagation()}
     in:fly={{ y: 8, duration: 170, easing: cubicOut }}
     out:fly={{ y: 6, opacity: 0, duration: 120, easing: cubicOut }}
@@ -815,38 +592,14 @@
     >
       {#if viewMode === "code" || viewMode === "split"}
         <div class="studio-code-pane">
-          <div class="code-body-inner" class:has-gutter={effectiveLineNumbers}>
-            {#if effectiveLineNumbers}
-              <div class="code-line-numbers" aria-hidden="true">
-                {#each { length: lineCount } as _, i}
-                  <span class="ln">{i + 1}</span>
-                {/each}
-              </div>
-            {/if}
-
-            <div class="code-scroll">
-              <div class="code-grid">
-                <pre
-                  class="code-layer code-highlight"
-                  aria-hidden="true"
-                >{#each tokens as tok}<span class="tok tok-{tok.kind}">{tok.text}</span>{/each}{#if text.length === 0 || text.endsWith("\n")}{"\u00a0"}{/if}</pre>
-
-                <textarea
-                  bind:this={textareaEl}
-                  class="code-layer code-textarea"
-                  rows={Math.max(12, lineCount)}
-                  spellcheck="false"
-                  autocapitalize="off"
-                  autocomplete="off"
-                  autocorrect="off"
-                  placeholder="flowchart LR&#10;    A --> B"
-                  value={text}
-                  oninput={handleCodeInput}
-                  onkeydown={handleCodeKeydown}
-                ></textarea>
-              </div>
-            </div>
-          </div>
+          <CodeEditor
+            bind:this={editor}
+            {text}
+            language="mermaid"
+            placeholder={"flowchart LR\n    A --> B"}
+            rows={Math.max(12, lineCount)}
+            onInput={onChangeText}
+          />
           <div class="code-pane-footer">
             <span>Auto-saved to block</span>
             <span class="dot-sep">·</span>
@@ -884,31 +637,31 @@
         <div class="studio-preview-pane">
           <div class="canvas-stage">
             <div
-              use:observeCanvas
-              use:attachWheel
+              use:panZoom.observeCanvas
+              use:panZoom.attachWheel
               class="studio-canvas"
-              class:is-panning={isPanning}
+              class:is-panning={panZoom.isPanning}
               class:has-diagram={Boolean(rendered)}
               class:is-stale={Boolean(renderError && rendered)}
-              onpointerdown={handleCanvasPointerDown}
-              onpointermove={handleCanvasPointerMove}
-              onpointerup={handleCanvasPointerUp}
-              onpointercancel={handleCanvasPointerUp}
+              onpointerdown={panZoom.onPointerDown}
+              onpointermove={panZoom.onPointerMove}
+              onpointerup={panZoom.onPointerUp}
+              onpointercancel={panZoom.onPointerUp}
               ondblclick={() => {
-                if (rendered) resetView();
+                if (rendered) panZoom.resetView();
               }}
             >
               {#if rendered}
                 <div
                   class="pan-layer"
-                  style={`transform: translate(${panX}px, ${panY}px);`}
+                  style={`transform: translate(${panZoom.panX}px, ${panZoom.panY}px);`}
                 >
                   <img
                     class="studio-img"
                     src={rendered.blobUrl}
                     alt={`${rendered.diagramType} Mermaid diagram`}
                     draggable="false"
-                    style={`width: ${Math.max(40, Math.round(rendered.width * activeScale))}px; height: auto;`}
+                    style={`width: ${Math.max(40, Math.round(rendered.width * panZoom.activeScale))}px; height: auto;`}
                   />
                 </div>
               {:else if isRendering}
@@ -932,45 +685,21 @@
             </div>
 
             {#if rendered}
-              <div class="zoom-bar" role="group" aria-label="Canvas zoom controls">
-                <button
-                  type="button"
-                  class="zoom-btn"
-                  title="Zoom out"
-                  disabled={activeScale <= ZOOM_MIN + 0.001}
-                  onclick={zoomOut}
-                >
-                  <Icon name="minus" size={12} />
-                </button>
-                <button
-                  type="button"
-                  class="zoom-readout"
-                  class:is-active={zoomMode === "fit"}
-                  title={zoomMode === "fit" ? "View at 100%" : "Fit to canvas"}
-                  onclick={toggleFitOr100}
-                >
-                  {zoomMode === "fit" ? `Fit ${zoomPercent}%` : `${zoomPercent}%`}
-                </button>
-                <button
-                  type="button"
-                  class="zoom-btn"
-                  title="Zoom in"
-                  disabled={activeScale >= ZOOM_MAX - 0.001}
-                  onclick={zoomIn}
-                >
-                  <Icon name="plus" size={12} />
-                </button>
-                {#if isTransformed}
-                  <button
-                    type="button"
-                    class="zoom-btn reset-btn"
-                    title="Reset view"
-                    onclick={resetView}
-                  >
-                    <Icon name="reset" size={12} />
-                  </button>
-                {/if}
-              </div>
+              <ZoomControls
+                variant="studio"
+                readout={panZoom.zoomMode === "fit"
+                  ? `Fit ${panZoom.zoomPercent}%`
+                  : `${panZoom.zoomPercent}%`}
+                readoutActive={panZoom.zoomMode === "fit"}
+                readoutTitle={panZoom.zoomMode === "fit" ? "View at 100%" : "Fit to canvas"}
+                canZoomOut={panZoom.activeScale > ZOOM_MIN + 0.001}
+                canZoomIn={panZoom.activeScale < ZOOM_MAX - 0.001}
+                onZoomOut={() => panZoom.zoomOut()}
+                onZoomIn={() => panZoom.zoomIn()}
+                onReadoutClick={() => panZoom.toggleFitOr100()}
+                onReset={panZoom.isTransformed ? () => panZoom.resetView() : undefined}
+                ariaLabel="Canvas zoom controls"
+              />
             {/if}
           </div>
 
@@ -1401,152 +1130,6 @@
     background: var(--cb-bg);
   }
 
-  .code-body-inner {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    display: flex;
-    align-items: flex-start;
-    padding: 16px 16px 24px;
-  }
-
-  .code-body-inner.has-gutter {
-    padding-left: 0;
-  }
-
-  .code-line-numbers {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    min-width: 44px;
-    padding: 0 12px 0 8px;
-    margin-right: 12px;
-    border-right: 1px solid rgba(var(--ink-rgb), 0.06);
-    color: var(--cb-gutter);
-    font-family: var(--font-mono);
-    font-size: var(--cb-font-size, 13px);
-    line-height: 1.6;
-    font-variant-numeric: tabular-nums;
-    user-select: none;
-    flex-shrink: 0;
-  }
-
-  .ln {
-    display: block;
-    height: 1.6em;
-  }
-
-  .code-scroll {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .code-grid {
-    display: grid;
-    min-width: 100%;
-    width: max-content;
-  }
-
-  .code-grid.wrap {
-    width: 100%;
-  }
-
-  .code-layer {
-    grid-area: 1 / 1;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    font-family: var(--font-mono);
-    font-size: var(--cb-font-size, 13px);
-    line-height: 1.6;
-    letter-spacing: 0;
-    font-variant-ligatures: none;
-    tab-size: 2;
-    white-space: pre;
-    word-break: normal;
-    overflow-wrap: normal;
-    min-width: 100%;
-    min-height: 100%;
-    box-sizing: border-box;
-  }
-
-  .code-grid.wrap .code-layer {
-    white-space: pre-wrap;
-    overflow-wrap: break-word;
-  }
-
-  .code-highlight {
-    color: var(--cb-fg);
-    pointer-events: none;
-    user-select: none;
-  }
-
-  .code-textarea {
-    color: transparent;
-    caret-color: var(--cb-fg);
-    background: transparent;
-    outline: none;
-    resize: none;
-    overflow: hidden;
-    width: 100%;
-    height: 100%;
-    -webkit-text-fill-color: transparent;
-  }
-
-  .code-textarea::selection {
-    background: rgba(255, 54, 112, 0.25);
-  }
-
-  .code-textarea::placeholder {
-    color: var(--cb-gutter);
-    -webkit-text-fill-color: var(--cb-gutter);
-    opacity: 0.72;
-  }
-
-  .tok-plain {
-    color: var(--cb-fg);
-  }
-  .tok-keyword {
-    color: var(--tok-keyword);
-  }
-  .tok-string {
-    color: var(--tok-string);
-  }
-  .tok-comment {
-    color: var(--tok-comment);
-    font-style: italic;
-  }
-  .tok-number {
-    color: var(--tok-number);
-  }
-  .tok-fn {
-    color: var(--tok-fn);
-  }
-  .tok-type {
-    color: var(--tok-type);
-  }
-  .tok-prop {
-    color: var(--tok-prop);
-  }
-  .tok-operator {
-    color: var(--tok-operator);
-  }
-  .tok-punct {
-    color: var(--tok-punct);
-  }
-  .tok-tag {
-    color: var(--tok-tag);
-  }
-  .tok-attr {
-    color: var(--tok-attr);
-  }
-  .tok-builtin {
-    color: var(--tok-builtin);
-  }
-  .tok-var {
-    color: var(--tok-var);
-  }
-
   .code-pane-footer {
     display: flex;
     align-items: center;
@@ -1694,68 +1277,6 @@
     user-select: none;
   }
 
-  .zoom-bar {
-    position: absolute;
-    right: 12px;
-    bottom: 10px;
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    padding: 3px;
-    border-radius: 8px;
-    background: rgba(14, 15, 20, 0.86);
-    border: 1px solid rgba(var(--ink-rgb), 0.1);
-    backdrop-filter: blur(8px);
-  }
-
-  .zoom-btn,
-  .zoom-readout {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    height: 24px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--cb-fg);
-    font-size: 11.5px;
-    cursor: pointer;
-    transition: background-color var(--dur-fast) var(--ease-out);
-  }
-
-  .zoom-btn {
-    width: 24px;
-  }
-
-  .zoom-readout {
-    min-width: 64px;
-    padding: 0 7px;
-    font-variant-numeric: tabular-nums;
-    font-weight: 500;
-  }
-
-  .zoom-readout.is-active {
-    color: #ff8fb0;
-  }
-
-  .reset-btn {
-    border-left: 1px solid rgba(var(--ink-rgb), 0.09);
-    border-top-left-radius: 0;
-    border-bottom-left-radius: 0;
-    margin-left: 2px;
-    padding-left: 2px;
-  }
-
-  .zoom-btn:hover:not(:disabled),
-  .zoom-readout:hover {
-    background: rgba(var(--ink-rgb), 0.11);
-  }
-
-  .zoom-btn:disabled {
-    opacity: 0.35;
-    cursor: default;
-  }
-
   .studio-error-bar {
     display: flex;
     align-items: flex-start;
@@ -1772,5 +1293,34 @@
 
   .studio-error-text {
     word-break: break-word;
+  }
+
+  .studio-code-pane :global(.code-body-inner) {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    align-items: flex-start;
+    padding: 16px 16px 24px;
+  }
+
+  .studio-code-pane :global(.code-body-inner.has-gutter) {
+    padding-left: 0;
+  }
+
+  .studio-code-pane :global(.code-line-numbers) {
+    min-width: 44px;
+  }
+
+  .studio-code-pane :global(.code-scroll) {
+    overflow: visible;
+  }
+
+  .studio-code-pane :global(.code-layer) {
+    min-height: 100%;
+  }
+
+  .studio-code-pane :global(.code-highlight) {
+    overflow: visible;
   }
 </style>
