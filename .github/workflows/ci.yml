@@ -36,6 +36,9 @@ jobs:
       - name: Typecheck (svelte-check)
         run: npm run check
 
+      - name: Frontend unit tests (vitest)
+        run: npm test
+
       - name: Build frontend
         run: npm run build
 

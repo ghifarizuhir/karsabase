@@ -11,7 +11,8 @@ karsabase is a local-first, object-based knowledge workspace desktop app: **Taur
 
 ## Commands
 
-- `npm run check` — svelte-check + TypeScript typecheck (no frontend test runner).
+- `npm run check` — svelte-check + TypeScript typecheck.
+- `npm test` — Vitest unit tests (`src/**/*.test.ts`: domain helpers, board model/geometry/clipboard, codeHighlight tokenizers, mermaid helpers, api preview backend). Config: `vitest.config.ts`.
 - `npm run build` — Vite build to `dist/`.
 - `npm run tauri dev` — desktop app (Vite `strictPort` 1440; `tauri.conf.json` `devUrl` is hardcoded to 1440, so changing `KARSABASE_VITE_PORT` alone breaks Tauri dev unless `devUrl` is updated too).
 - `cargo test --manifest-path src-tauri/Cargo.toml` — all Rust tests (in-memory SQLite via `setup_test_db`, no external services). Single test: append a name filter, e.g. `... --lib <filter>`.
