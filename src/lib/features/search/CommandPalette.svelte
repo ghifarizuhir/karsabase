@@ -3,12 +3,9 @@
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "$lib/shared/Icon.svelte";
-  import {
-    searchObjects,
-    typeColorForKey,
-    type ObjectType,
-    type SearchResult,
-  } from "$lib/workspace";
+  import { searchObjects } from "$lib/api/objects";
+  import { typeColorForKey } from "$lib/domain/catalog";
+  import { type ObjectType, type SearchResult } from "$lib/domain/types";
 
   interface Props {
     spaceId: string;

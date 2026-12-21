@@ -1,11 +1,13 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import { iconNameForTypeKey } from "$lib/shared/iconNames";
   import HeadingOutline, { type HeadingOutlineItem } from "$lib/shared/HeadingOutline.svelte";
   import BlockEditor from "$lib/features/editor/BlockEditor.svelte";
   import BoardView from "$lib/features/board/BoardView.svelte";
   import CollectionView from "$lib/features/collection/CollectionView.svelte";
-  import { parsePropertyValue, typeColorForKey } from "$lib/workspace";
+  import { parsePropertyValue } from "$lib/domain/markdown";
+  import { typeColorForKey } from "$lib/domain/catalog";
   import type { WorkspaceStore } from "$lib/stores/workspace.svelte";
   import type { SyncController } from "$lib/stores/sync.svelte";
 

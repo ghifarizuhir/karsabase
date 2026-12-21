@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { parseInlineMarkdown } from "$lib/workspace";
+  import { parseInlineMarkdown } from "$lib/domain/markdown";
   import {
     CARD_MIN_H,
     colorById,

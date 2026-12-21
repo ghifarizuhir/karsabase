@@ -14,7 +14,7 @@
   import { SyncController } from "$lib/stores/sync.svelte";
   import AppOverlays from "$lib/features/workspace/AppOverlays.svelte";
   import "$lib/features/workspace/app-shell.css";
-  import type { PendingPairingView } from "$lib/workspace";
+  import type { PendingPairingView } from "$lib/domain/types";
 
   const workspace = new WorkspaceStore({
     beforeNavigate: () => flushPendingEdits(),

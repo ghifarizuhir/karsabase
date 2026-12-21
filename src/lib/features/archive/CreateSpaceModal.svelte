@@ -2,11 +2,8 @@
   import { fade, fly, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "$lib/shared/Icon.svelte";
-  import {
-    spaceInitial,
-    type CreateSpaceInput,
-    type Space,
-  } from "$lib/workspace";
+  import { spaceInitial } from "$lib/domain/catalog";
+  import { type CreateSpaceInput, type Space } from "$lib/domain/types";
 
   interface Props {
     onCreateSpace: (input: CreateSpaceInput) => Promise<Space | null>;

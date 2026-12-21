@@ -2,16 +2,18 @@
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import PropertyField from "$lib/features/inspector/PropertyField.svelte";
+  import { PROPERTY_DATA_TYPES } from "$lib/domain/catalog";
   import {
-    PROPERTY_DATA_TYPES,
     attachFile,
     deleteAttachment,
     formatBytes,
     getAttachmentPreview,
     listAttachments,
     openAttachment,
-    parseJsonStringArray,
     pickNativeAttachmentFile,
+  } from "$lib/api/attachments";
+  import { parseJsonStringArray } from "$lib/domain/viewFilters";
+  import {
     type AttachmentRecord,
     type BacklinkItem,
     type CreatePropertyDefInput,
@@ -20,7 +22,7 @@
     type ObjectType,
     type PropertyDataType,
     type PropertyDef,
-  } from "$lib/workspace";
+  } from "$lib/domain/types";
 
   interface Props {
     spaceId: string;

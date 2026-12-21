@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ObjectSummary } from "$lib/workspace";
+  import type { ObjectSummary } from "$lib/domain/types";
 
   interface Props {
     items: ObjectSummary[];

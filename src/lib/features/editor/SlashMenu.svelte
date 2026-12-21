@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { BlockType, BlockTypeMeta } from "$lib/workspace";
+  import type { BlockType, BlockTypeMeta } from "$lib/domain/types";
   import type { CodeProps } from "$lib/codeHighlight";
 
   export interface SlashMenuItem extends BlockTypeMeta {

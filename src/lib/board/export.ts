@@ -1,4 +1,9 @@
-import { parseBlockPlainText, type ObjectDetail, type ObjectSummary, type ObjectType } from "$lib/workspace";
+import { parseBlockPlainText } from "$lib/domain/markdown";
+import {
+  type ObjectDetail,
+  type ObjectSummary,
+  type ObjectType,
+} from "$lib/domain/types";
 import {
   colorById,
   inkColor,

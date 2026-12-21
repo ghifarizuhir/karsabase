@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import { iconNameForTypeKey } from "$lib/shared/iconNames";
   import TableView from "$lib/features/collection/views/TableView.svelte";
   import KanbanView from "$lib/features/collection/views/KanbanView.svelte";
   import ListView from "$lib/features/collection/views/ListView.svelte";
@@ -7,13 +8,17 @@
   import {
     SORT_TITLE_KEY,
     SORT_UPDATED_AT_KEY,
+    typeColorForKey,
+  } from "$lib/domain/catalog";
+  import {
     compareBySortRule,
     matchesViewFilter,
     parseJsonStringArray,
     parseViewFilters,
     parseViewSorts,
-    parsePropertyValue,
-    typeColorForKey,
+  } from "$lib/domain/viewFilters";
+  import { parsePropertyValue } from "$lib/domain/markdown";
+  import {
     type CreateViewInput,
     type ObjectType,
     type ObjectWithProperties,
@@ -23,7 +28,7 @@
     type ViewFilterRule,
     type ViewSortRule,
     type ViewType,
-  } from "$lib/workspace";
+  } from "$lib/domain/types";
 
   interface Props {
     spaceId: string;

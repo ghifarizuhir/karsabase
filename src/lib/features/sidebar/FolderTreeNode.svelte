@@ -2,15 +2,13 @@
   import { onDestroy } from "svelte";
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import { iconNameForTypeKey } from "$lib/shared/iconNames";
   import ObjectMoreMenu from "$lib/features/archive/ObjectMoreMenu.svelte";
   import Self from "$lib/features/sidebar/FolderTreeNode.svelte";
-  import {
-    parentFolderPath,
-    typeColorForKey,
-    type FolderTreeNode,
-    type ObjectType,
-  } from "$lib/workspace";
+  import { parentFolderPath } from "$lib/domain/folders";
+  import { typeColorForKey } from "$lib/domain/catalog";
+  import { type FolderTreeNode, type ObjectType } from "$lib/domain/types";
 
   interface Props {
     node: FolderTreeNode;

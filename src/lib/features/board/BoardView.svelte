@@ -1,14 +1,13 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { getBoard, saveBoard } from "$lib/api/boards";
+  import { getObjectDetail } from "$lib/api/objects";
+  import { typeColorForKey } from "$lib/domain/catalog";
   import {
-    getBoard,
-    getObjectDetail,
-    saveBoard,
-    typeColorForKey,
     type ObjectDetail,
     type ObjectSummary,
     type ObjectType,
-  } from "$lib/workspace";
+  } from "$lib/domain/types";
   import Icon from "$lib/shared/Icon.svelte";
   import { BoardStore } from "$lib/board/store.svelte";
   import type { BoardOp } from "$lib/board/ops";

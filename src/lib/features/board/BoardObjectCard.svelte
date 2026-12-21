@@ -1,20 +1,23 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import { iconNameForTypeKey } from "$lib/shared/iconNames";
   import {
     parseBlockPlainText,
     parseBlockProps,
     parseBlockSpans,
     parseInlineMarkdown,
     parseTableProps,
-    typeColorForKey,
+  } from "$lib/domain/markdown";
+  import { typeColorForKey } from "$lib/domain/catalog";
+  import {
     type Block,
     type ContentSpan,
     type MentionSpan,
     type ObjectDetail,
     type ObjectSummary,
     type ObjectType,
-  } from "$lib/workspace";
+  } from "$lib/domain/types";
   import { themeState } from "$lib/settings.svelte";
   import { renderMermaidIsolated } from "$lib/mermaid";
   import { colorById, type ObjectRefElement } from "$lib/board/elements";

@@ -1,16 +1,13 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import { iconNameForTypeKey } from "$lib/shared/iconNames";
   import FolderTreeNode from "$lib/features/sidebar/FolderTreeNode.svelte";
   import ObjectMoreMenu from "$lib/features/archive/ObjectMoreMenu.svelte";
-  import {
-    buildFolderTree,
-    collectAncestorFolderPaths,
-    typeColorForKey,
-    type ObjectSummary,
-    type ObjectType,
-  } from "$lib/workspace";
+  import { buildFolderTree, collectAncestorFolderPaths } from "$lib/domain/folders";
+  import { typeColorForKey } from "$lib/domain/catalog";
+  import { type ObjectSummary, type ObjectType } from "$lib/domain/types";
 
   interface Props {
     spaceId: string;

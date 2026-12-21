@@ -1,8 +1,8 @@
 import { typeColorForKey } from "$lib/domain/catalog";
 import type { WorkspaceTab } from "$lib/domain/navigation";
 import type { WorkspaceSnapshot } from "$lib/domain/types";
-import { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
-import type { TitleBarTab } from "$lib/shared/TitleBar.svelte";
+import { iconNameForTypeKey } from "$lib/shared/iconNames";
+import type { TitleBarTab } from "$lib/shared/titleBarTab";
 
 export interface TitleBarTabsSource {
   snapshot: WorkspaceSnapshot | null;

@@ -1,12 +1,12 @@
 <script lang="ts">
+  import { parseJsonStringArray } from "$lib/domain/viewFilters";
+  import { parsePropertyValue } from "$lib/domain/markdown";
+  import { typeColorForKey } from "$lib/domain/catalog";
   import {
-    parseJsonStringArray,
-    parsePropertyValue,
-    typeColorForKey,
     type ObjectType,
     type ObjectWithProperties,
     type PropertyDef,
-  } from "$lib/workspace";
+  } from "$lib/domain/types";
 
   interface Props {
     items: ObjectWithProperties[];

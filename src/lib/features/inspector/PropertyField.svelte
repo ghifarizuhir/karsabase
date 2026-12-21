@@ -1,10 +1,7 @@
 <script lang="ts">
-  import {
-    parseJsonStringArray,
-    parsePropertyValue,
-    type ObjectSummary,
-    type PropertyDef,
-  } from "$lib/workspace";
+  import { parseJsonStringArray } from "$lib/domain/viewFilters";
+  import { parsePropertyValue } from "$lib/domain/markdown";
+  import { type ObjectSummary, type PropertyDef } from "$lib/domain/types";
 
   interface Props {
     propDef: PropertyDef;

@@ -31,20 +31,22 @@
     type CodeProps,
   } from "$lib/codeHighlight";
   import { DEFAULT_MERMAID_STARTER } from "$lib/mermaid";
+  import { BLOCK_TYPE_META } from "$lib/domain/catalog";
   import {
-    BLOCK_TYPE_META,
     attachFile,
     attachImageBytes,
-    hasInlineMarkdown,
     isImageFileName,
     pickNativeImageFile,
+  } from "$lib/api/attachments";
+  import { hasInlineMarkdown } from "$lib/domain/markdown";
+  import {
     type Block,
     type BlockInput,
     type BlockType,
     type ContentSpan,
     type MentionSpan,
     type ObjectSummary,
-  } from "$lib/workspace";
+  } from "$lib/domain/types";
 
   interface Props {
     objectId: string;

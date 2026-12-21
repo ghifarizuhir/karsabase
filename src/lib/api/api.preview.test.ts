@@ -1,21 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   createApiKey,
-  createObject,
-  createSpace,
   deleteApiKey,
+  listApiKeys,
+} from "$lib/api/apiKeys";
+import {
+  createObject,
   exportObjectMarkdown,
-  getLocalApiStatus,
   getObjectBacklinks,
   getObjectDetail,
   importMarkdownObject,
-  listApiKeys,
   listObjectsWithProperties,
-  loadWorkspaceSnapshot,
-  saveObjectBlocks,
   searchObjects,
-  setLocalApiEnabled,
-} from "$lib/workspace";
+} from "$lib/api/objects";
+import { createSpace, loadWorkspaceSnapshot } from "$lib/api/spaces";
+import { getLocalApiStatus, setLocalApiEnabled } from "$lib/api/localApi";
+import { saveObjectBlocks } from "$lib/api/blocks";
 
 // In the Node test environment there is no window/__TAURI_INTERNALS__, so every
 // api wrapper takes the in-memory preview backend path.

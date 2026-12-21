@@ -1,11 +1,11 @@
 <script lang="ts">
+  import { parsePropertyValue } from "$lib/domain/markdown";
+  import { typeColorForKey } from "$lib/domain/catalog";
   import {
-    parsePropertyValue,
-    typeColorForKey,
     type ObjectType,
     type ObjectWithProperties,
     type PropertyDef,
-  } from "$lib/workspace";
+  } from "$lib/domain/types";
 
   interface Props {
     items: ObjectWithProperties[];

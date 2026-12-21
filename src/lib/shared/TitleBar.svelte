@@ -1,26 +1,16 @@
 <script lang="ts" module>
-  import type { IconName } from "$lib/shared/Icon.svelte";
-
-  export interface TitleBarTab {
-    id: string;
-    title: string;
-    emoji?: string | null;
-    iconName?: IconName | null;
-    iconColor?: string;
-  }
+  export type { TitleBarTab } from "$lib/shared/titleBarTab";
 </script>
 
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
   import { themeState } from "$lib/settings.svelte";
-  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
-  import SpacesMenu from "$lib/features/sidebar/SpacesMenu.svelte";
-  import {
-    typeColorForKey,
-    type CreateSpaceInput,
-    type ObjectType,
-    type Space,
-  } from "$lib/workspace";
+  import Icon from "$lib/shared/Icon.svelte";
+  import { iconNameForTypeKey } from "$lib/shared/iconNames";
+  import type { TitleBarTab } from "$lib/shared/titleBarTab";
+  import SpacesMenu from "$lib/shared/SpacesMenu.svelte";
+  import { typeColorForKey } from "$lib/domain/catalog";
+  import type { CreateSpaceInput, ObjectType, Space } from "$lib/domain/types";
   import WindowControls from "$lib/shared/WindowControls.svelte";
   import { createWindowControls } from "$lib/shared/useWindowControls.svelte";
 

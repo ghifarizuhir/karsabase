@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import { iconNameForTypeKey } from "$lib/shared/iconNames";
   import { focusField } from "$lib/board/actions";
   import { typeColorForKey } from "$lib/domain/catalog";
   import type { ObjectSummary, ObjectType } from "$lib/domain/types";

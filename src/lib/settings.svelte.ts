@@ -1,4 +1,4 @@
-import { getSetting, setSetting } from "$lib/workspace";
+import { getSetting, setSetting } from "$lib/api/settings";
 
 export type ThemeMode = "dark" | "light" | "system";
 export type ResolvedTheme = "dark" | "light";

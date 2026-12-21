@@ -1,8 +1,10 @@
 <script lang="ts">
   import { fade, fly, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
-  import { typeColorForKey, type ObjectSummary, type ObjectType } from "$lib/workspace";
+  import Icon from "$lib/shared/Icon.svelte";
+  import { iconNameForTypeKey } from "$lib/shared/iconNames";
+  import { typeColorForKey } from "$lib/domain/catalog";
+  import { type ObjectSummary, type ObjectType } from "$lib/domain/types";
 
   interface Props {
     items: ObjectSummary[];
