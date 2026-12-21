@@ -1,4 +1,4 @@
-import type { ToastItem } from "$lib/components/ToastHost.svelte";
+import type { ToastItem } from "$lib/shared/ToastHost.svelte";
 
 export interface ToastOptions {
   tone?: "default" | "success" | "danger";

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
-  import Icon from "./Icon.svelte";
-  import MermaidExpandModal from "./MermaidExpandModal.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import MermaidExpandModal from "$lib/features/editor/MermaidExpandModal.svelte";
   import { type CodeLanguage, type CodeProps } from "$lib/codeHighlight";
   import {
     detectMermaidDiagramType,

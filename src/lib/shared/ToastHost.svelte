@@ -11,7 +11,7 @@
 <script lang="ts">
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import Icon from "./Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
 
   interface Props {
     toasts: ToastItem[];

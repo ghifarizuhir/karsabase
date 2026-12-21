@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
   import { appSettings } from "$lib/settings.svelte";
   import type { Space } from "$lib/domain/types";
   import WindowControls from "$lib/shared/WindowControls.svelte";

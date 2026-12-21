@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
   import type { Space } from "$lib/domain/types";
   import type { SettingsTab } from "../settingsTabs";
 

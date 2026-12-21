@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
   import { appSettings, updateSettings } from "$lib/settings.svelte";
 
   let profileInitial = $derived.by(() => {

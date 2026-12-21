@@ -1,9 +1,9 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import Icon, { iconNameForTypeKey } from "./Icon.svelte";
-  import FolderTreeNode from "./FolderTreeNode.svelte";
-  import ObjectMoreMenu from "./ObjectMoreMenu.svelte";
+  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import FolderTreeNode from "$lib/features/sidebar/FolderTreeNode.svelte";
+  import ObjectMoreMenu from "$lib/features/archive/ObjectMoreMenu.svelte";
   import {
     buildFolderTree,
     collectAncestorFolderPaths,

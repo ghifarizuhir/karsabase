@@ -1,7 +1,7 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import PropertyField from "./PropertyField.svelte";
+  import PropertyField from "$lib/features/inspector/PropertyField.svelte";
   import {
     PROPERTY_DATA_TYPES,
     attachFile,

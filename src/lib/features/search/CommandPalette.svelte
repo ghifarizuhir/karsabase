@@ -2,7 +2,7 @@
   import { onDestroy, onMount, tick } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import Icon from "./Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
   import {
     searchObjects,
     typeColorForKey,

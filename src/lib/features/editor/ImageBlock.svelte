@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "./Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
   import { getAttachmentPreview, openAttachment } from "$lib/workspace";
 
   export interface ImageBlockProps {

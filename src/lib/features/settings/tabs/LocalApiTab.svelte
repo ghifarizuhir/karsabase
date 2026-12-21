@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
   import type { Space } from "$lib/domain/types";
   import type { LocalApiState } from "../localApiState.svelte";
 

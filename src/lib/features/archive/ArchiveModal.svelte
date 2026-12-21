@@ -1,7 +1,7 @@
 <script lang="ts">
   import { fade, fly, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import Icon, { iconNameForTypeKey } from "./Icon.svelte";
+  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
   import { typeColorForKey, type ObjectSummary, type ObjectType } from "$lib/workspace";
 
   interface Props {

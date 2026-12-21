@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import Icon from "./Icon.svelte";
-  import CodeBlock from "./CodeBlock.svelte";
-  import ImageBlock from "./ImageBlock.svelte";
-  import MermaidBlock from "./MermaidBlock.svelte";
-  import SlashMenu, { type SlashMenuItem } from "./SlashMenu.svelte";
-  import MentionMenu from "./MentionMenu.svelte";
-  import InlineMarkdown from "./InlineMarkdown.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import CodeBlock from "$lib/features/editor/CodeBlock.svelte";
+  import ImageBlock from "$lib/features/editor/ImageBlock.svelte";
+  import MermaidBlock from "$lib/features/editor/MermaidBlock.svelte";
+  import SlashMenu, { type SlashMenuItem } from "$lib/features/editor/SlashMenu.svelte";
+  import MentionMenu from "$lib/features/editor/MentionMenu.svelte";
+  import InlineMarkdown from "$lib/features/editor/InlineMarkdown.svelte";
   import {
     createEmptyBlock,
     detectTriggerInValue,
@@ -24,7 +24,7 @@
     removeTableColumn as removeTableColumnData,
     removeTableRow as removeTableRowData,
   } from "$lib/blocks/table";
-  import type { HeadingOutlineItem } from "./HeadingOutline.svelte";
+  import type { HeadingOutlineItem } from "$lib/shared/HeadingOutline.svelte";
   import {
     normalizeCodeLanguage,
     parseCodeProps,

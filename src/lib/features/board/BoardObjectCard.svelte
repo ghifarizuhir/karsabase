@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import Icon, { iconNameForTypeKey } from "$lib/components/Icon.svelte";
+  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
   import {
     parseBlockPlainText,
     parseBlockProps,

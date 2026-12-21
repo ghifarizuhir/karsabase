@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import Icon from "./Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
 
   interface Props {
     objectId: string;

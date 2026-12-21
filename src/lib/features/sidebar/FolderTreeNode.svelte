@@ -2,9 +2,9 @@
   import { onDestroy } from "svelte";
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import Icon, { iconNameForTypeKey } from "./Icon.svelte";
-  import ObjectMoreMenu from "./ObjectMoreMenu.svelte";
-  import Self from "./FolderTreeNode.svelte";
+  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import ObjectMoreMenu from "$lib/features/archive/ObjectMoreMenu.svelte";
+  import Self from "$lib/features/sidebar/FolderTreeNode.svelte";
   import {
     parentFolderPath,
     typeColorForKey,

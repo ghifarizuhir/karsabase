@@ -1,9 +1,9 @@
 <script lang="ts">
-  import Icon, { iconNameForTypeKey } from "./Icon.svelte";
-  import TableView from "./views/TableView.svelte";
-  import KanbanView from "./views/KanbanView.svelte";
-  import ListView from "./views/ListView.svelte";
-  import GalleryView from "./views/GalleryView.svelte";
+  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import TableView from "$lib/features/collection/views/TableView.svelte";
+  import KanbanView from "$lib/features/collection/views/KanbanView.svelte";
+  import ListView from "$lib/features/collection/views/ListView.svelte";
+  import GalleryView from "$lib/features/collection/views/GalleryView.svelte";
   import {
     SORT_TITLE_KEY,
     SORT_UPDATED_AT_KEY,

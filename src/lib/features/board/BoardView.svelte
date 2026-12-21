@@ -9,7 +9,7 @@
     type ObjectSummary,
     type ObjectType,
   } from "$lib/workspace";
-  import Icon from "$lib/components/Icon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
   import { BoardStore } from "$lib/board/store.svelte";
   import type { BoardOp } from "$lib/board/ops";
   import {
@@ -81,10 +81,10 @@
   } from "$lib/board/geometry";
   import { compareZ, zBetween } from "$lib/board/zindex";
   import { DEFAULT_PEN_SIZE, PEN_SIZES, normalizeStrokePoints } from "$lib/board/stroke";
-  import StrokeCanvas from "./StrokeCanvas.svelte";
-  import BoardCard from "./BoardCard.svelte";
-  import BoardObjectCard from "./BoardObjectCard.svelte";
-  import BoardMinimap from "./BoardMinimap.svelte";
+  import StrokeCanvas from "$lib/features/board/StrokeCanvas.svelte";
+  import BoardCard from "$lib/features/board/BoardCard.svelte";
+  import BoardObjectCard from "$lib/features/board/BoardObjectCard.svelte";
+  import BoardMinimap from "$lib/features/board/BoardMinimap.svelte";
   import { buildPastedElements, copyBoardElements } from "$lib/board/clipboard";
   import { downloadBlob, renderBoardToPngBlob, safeFileName } from "$lib/board/export";
   import { edgeGeometry, edgeStroke, curveShape } from "$lib/board/edges";
@@ -92,15 +92,15 @@
   import { findStrokeAtPoint, marqueeHitsElement, pointerPressure } from "$lib/board/hitTest";
   import { focusField } from "$lib/board/actions";
   import type { BoardTool } from "$lib/board/types";
-  import BoardCardMenu from "./BoardCardMenu.svelte";
-  import BoardControls from "./BoardControls.svelte";
-  import BoardFindBar from "./BoardFindBar.svelte";
-  import BoardLinkPicker from "./BoardLinkPicker.svelte";
-  import BoardMoreMenu from "./BoardMoreMenu.svelte";
-  import BoardObjectMenu from "./BoardObjectMenu.svelte";
-  import BoardPenPanel from "./BoardPenPanel.svelte";
-  import BoardSelectionPanel from "./BoardSelectionPanel.svelte";
-  import BoardToolbar from "./BoardToolbar.svelte";
+  import BoardCardMenu from "$lib/features/board/BoardCardMenu.svelte";
+  import BoardControls from "$lib/features/board/BoardControls.svelte";
+  import BoardFindBar from "$lib/features/board/BoardFindBar.svelte";
+  import BoardLinkPicker from "$lib/features/board/BoardLinkPicker.svelte";
+  import BoardMoreMenu from "$lib/features/board/BoardMoreMenu.svelte";
+  import BoardObjectMenu from "$lib/features/board/BoardObjectMenu.svelte";
+  import BoardPenPanel from "$lib/features/board/BoardPenPanel.svelte";
+  import BoardSelectionPanel from "$lib/features/board/BoardSelectionPanel.svelte";
+  import BoardToolbar from "$lib/features/board/BoardToolbar.svelte";
   import "$lib/board/board-chrome.css";
 
   const OBJECT_DND_MIME = "text/x-karsabase-object-id";

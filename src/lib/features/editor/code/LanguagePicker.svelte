@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import Icon from "$lib/components/Icon.svelte";
-  import LanguageIcon from "$lib/components/LanguageIcon.svelte";
+  import Icon from "$lib/shared/Icon.svelte";
+  import LanguageIcon from "$lib/shared/LanguageIcon.svelte";
   import type { CodeLanguage } from "$lib/codeHighlight";
   import { filterLanguages } from "./editorKeys";
 

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { IconName } from "./Icon.svelte";
+  import type { IconName } from "$lib/shared/Icon.svelte";
 
   export interface TitleBarTab {
     id: string;
@@ -13,8 +13,8 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from "svelte";
   import { themeState } from "$lib/settings.svelte";
-  import Icon, { iconNameForTypeKey } from "./Icon.svelte";
-  import SpacesMenu from "./SpacesMenu.svelte";
+  import Icon, { iconNameForTypeKey } from "$lib/shared/Icon.svelte";
+  import SpacesMenu from "$lib/features/sidebar/SpacesMenu.svelte";
   import {
     typeColorForKey,
     type CreateSpaceInput,
