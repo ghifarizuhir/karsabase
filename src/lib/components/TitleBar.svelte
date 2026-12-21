@@ -21,7 +21,8 @@
     type ObjectType,
     type Space,
   } from "$lib/workspace";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
+  import WindowControls from "$lib/shared/WindowControls.svelte";
+  import { createWindowControls } from "$lib/shared/useWindowControls.svelte";
 
   interface Props {
     canGoBack: boolean;
@@ -92,11 +93,7 @@
     onSetSpacesMenuOpen,
   }: Props = $props();
 
-  const isTauri =
-    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-
-  let isMaximized = $state(false);
-  let unlistenResize: (() => void) | null = null;
+  const win = createWindowControls();
   let addMenuWrapEl = $state<HTMLDivElement | null>(null);
   let brandWrapEl = $state<HTMLDivElement | null>(null);
   let tabStripEl = $state<HTMLDivElement | null>(null);
@@ -132,53 +129,21 @@
     });
   });
 
-  onMount(async () => {
+  onMount(() => {
     window.addEventListener("pointerdown", handleWindowPointerDown);
-    if (!isTauri) return;
-    try {
-      const appWindow = getCurrentWindow();
-      isMaximized = await appWindow.isMaximized();
-      unlistenResize = await appWindow.onResized(async () => {
-        try {
-          isMaximized = await appWindow.isMaximized();
-        } catch {
-          // ignore transient resize state error
-        }
-      });
-    } catch {
-      // ignore if window handle unavailable
-    }
   });
 
   onDestroy(() => {
     if (typeof window !== "undefined") {
       window.removeEventListener("pointerdown", handleWindowPointerDown);
     }
-    unlistenResize?.();
   });
 
-  async function handleMinimize() {
-    if (!isTauri) return;
-    await getCurrentWindow().minimize();
-  }
-
-  async function handleToggleMaximize() {
-    if (!isTauri) return;
-    const appWindow = getCurrentWindow();
-    await appWindow.toggleMaximize();
-    isMaximized = await appWindow.isMaximized();
-  }
-
-  async function handleClose() {
-    if (!isTauri) return;
-    await getCurrentWindow().close();
-  }
-
   function handleDoubleClick(e: MouseEvent) {
-    if (!isTauri) return;
+    if (!win.isTauri) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, .tab-item, .add-tab-wrap, .brand-wrap")) return;
-    void handleToggleMaximize();
+    void win.toggleMaximize();
   }
 
   function handleTabAuxClick(e: MouseEvent, tabId: string) {
@@ -397,37 +362,7 @@
   </div>
 
   <div class="tb-right" data-tauri-drag-region>
-    {#if isTauri}
-      <div class="win-controls">
-        <button
-          type="button"
-          class="win-btn"
-          aria-label="Minimize window"
-          title="Minimize"
-          onclick={handleMinimize}
-        >
-          <Icon name="win-minimize" size={12} />
-        </button>
-        <button
-          type="button"
-          class="win-btn"
-          aria-label={isMaximized ? "Restore window" : "Maximize window"}
-          title={isMaximized ? "Restore" : "Maximize"}
-          onclick={handleToggleMaximize}
-        >
-          <Icon name={isMaximized ? "win-restore" : "win-maximize"} size={11} />
-        </button>
-        <button
-          type="button"
-          class="win-btn close-btn"
-          aria-label="Close window"
-          title="Close"
-          onclick={handleClose}
-        >
-          <Icon name="win-close" size={12} />
-        </button>
-      </div>
-    {/if}
+    <WindowControls controls={win} />
   </div>
 </header>
 
@@ -723,31 +658,5 @@
     gap: 8px;
     height: 100%;
     min-width: 0;
-  }
-
-  .win-controls {
-    display: flex;
-    align-items: stretch;
-    height: 100%;
-  }
-
-  .win-btn {
-    width: 44px;
-    height: 42px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--text-secondary);
-    border-radius: 0;
-  }
-
-  .win-btn:hover {
-    background: rgba(var(--ink-rgb), 0.08);
-    color: var(--text-primary);
-  }
-
-  .close-btn:hover {
-    background: #c42b1c;
-    color: #ffffff;
   }
 </style>

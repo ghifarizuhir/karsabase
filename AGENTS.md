@@ -21,9 +21,14 @@ karsabase is a local-first, object-based knowledge workspace desktop app: **Taur
 ## Code map / entrypoints
 
 - `src/main.ts` -> `src/App.svelte` (main orchestrator: tabs, history, space switching, auto-save `flushPendingEdits`, `PRAGMA data_version` polling, global shortcuts, local-API/vault event handling).
-- `src/lib/workspace.ts` — single bridge to Tauri `invoke` calls, shared TS types, and markdown/folder/table parsers. Add new commands here plus a `#[tauri::command]` in `src-tauri/src/lib.rs` and register it in `generate_handler!`.
-- `src/lib/settings.svelte.ts`, `src/lib/board/store.svelte.ts` — reactive `.svelte.ts` stores using Svelte 5 runes (`$state`, `$derived`).
-- `src/lib/components/board/BoardView.svelte` (~100 KB) + `src/lib/board/*` (board element types, ops, geometry, clipboard, export). `src/lib/components/SettingsModal.svelte` and `BlockEditor.svelte` are large; grep before editing.
+- `src/lib/workspace.ts` — public barrel re-exporting `domain/*`, `api/*` (existing imports from `$lib/workspace` keep working; prefer specific modules in new code).
+  - `src/lib/domain/` — pure TS (no Tauri): `types.ts` (all shared interfaces/enums), `catalog.ts` (property/block metadata, `typeColorForKey`, sort keys), `folders.ts`, `viewFilters.ts`, `markdown.ts` (inline markdown, table/block parsing).
+  - `src/lib/api/` — thin Tauri `invoke` wrappers per domain (`spaces`, `objects`, `blocks`, `boards`, `views`, `folders`, `linked`, `attachments`, `settings`, `apiKeys`, `localApi`, `audit`, `update`); `client.ts` holds `isTauriRuntime()`. Each wrapper falls back to `src/lib/preview/*` when not running in Tauri (browser-only Vite preview mock backend; `preview/state.ts` holds seeded in-memory state). Add a new command in the matching `api/<domain>.ts` + `preview/<domain>.ts` (if preview should work), plus a `#[tauri::command]` in `src-tauri/src/lib.rs` registered in `generate_handler!`.
+- `src/lib/settings.svelte.ts`, `src/lib/board/store.svelte.ts`, `src/lib/features/settings/localApiState.svelte.ts` — reactive `.svelte.ts` stores/classes using Svelte 5 runes (`$state`, `$derived`).
+- `src/lib/features/settings/` — Settings UI: `SettingsModal.svelte` (shell: titlebar + sidebar nav + tab switch), `tabs/*` (`ProfileTab`, `AppearanceTab`, `SpaceTab`, `LocalApiTab`, `AuditLogTab`, `ShortcutsTab`), `settings-shared.css` (unscoped shared primitives), `localApiState.svelte.ts` (API keys + pairing + server port state), `settingsTabs.ts`. Scoped tab CSS lives in each tab.
+- `src/lib/shared/` — `WindowControls.svelte` + `useWindowControls.svelte.ts` (custom titlebar min/max/close shared by `TitleBar.svelte` and `SettingsModal.svelte`).
+- `src/lib/codeHighlight/` — folder with `index.ts` public API, `types.ts`, `languages.ts`, `scanners.ts`, `highlight.ts` dispatcher, and `tokenizers/*.ts` per language family.
+- `src/lib/components/board/BoardView.svelte` (~100 KB) + `src/lib/board/*` (board element types, ops, geometry, clipboard, export). `BlockEditor.svelte`, `MermaidExpandModal.svelte`, `MermaidBlock.svelte` remain large; grep before editing.
 - `src-tauri/src/lib.rs` — all Tauri commands, `DbState(Mutex<Connection>)`, app setup/watcher/API startup.
 - `src-tauri/src/db/` — schema/migrations, seed, CRUD (`objects`, `blocks`, `folders`, `views`, `spaces`, `boards`, `search`, `linked`, `markdown`); tests in `db/tests/`.
 - `src-tauri/src/vault.rs` — folder scanning, path jail (`resolve_jailed_*`, `validate_relative_path`), frontmatter split/join verbatim, atomic writes, recycle-bin deletes, canonical board JSON.

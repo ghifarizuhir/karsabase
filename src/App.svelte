@@ -14,7 +14,8 @@
   import CommandPalette from "$lib/components/CommandPalette.svelte";
   import ArchiveModal from "$lib/components/ArchiveModal.svelte";
   import CreateSpaceModal from "$lib/components/CreateSpaceModal.svelte";
-  import SettingsModal from "$lib/components/SettingsModal.svelte";
+  import SettingsModal from "$lib/features/settings/SettingsModal.svelte";
+  import type { SettingsTab } from "$lib/features/settings/settingsTabs";
   import ToastHost, { type ToastItem } from "$lib/components/ToastHost.svelte";
   import { initSettings } from "$lib/settings.svelte";
   import {
@@ -173,7 +174,7 @@
   let showArchiveModal = $state(false);
   let showCreateSpaceModal = $state(false);
   let showSettingsModal = $state(false);
-  let settingsInitialTab = $state<"space" | "appearance" | "local_api" | "audit_log" | "shortcuts">("space");
+  let settingsInitialTab = $state<SettingsTab>("space");
   let incomingPairing = $state<PendingPairingView | null>(null);
   let availableUpdate = $state<UpdateCheckResult | null>(null);
   let archivedItems = $state<ObjectSummary[]>([]);
@@ -1100,7 +1101,7 @@
     }
   }
 
-  function openSettingsToTab(tab: "space" | "appearance" | "local_api" | "audit_log" | "shortcuts") {
+  function openSettingsToTab(tab: SettingsTab) {
     settingsInitialTab = tab;
     if (tab === "local_api") {
       incomingPairing = null;
