@@ -399,6 +399,13 @@ fn folder_crud_rename_delete_and_legacy_migration() {
         .expect("query pragma")
         .any(|r| r.ok().as_deref() == Some("folder_path"));
     assert!(has_col);
+    let has_cover: bool = legacy
+        .prepare("PRAGMA table_info(objects)")
+        .expect("pragma")
+        .query_map([], |r| r.get::<_, String>(1))
+        .expect("query pragma")
+        .any(|r| r.ok().as_deref() == Some("cover"));
+    assert!(!has_cover);
 }
 
 #[test]

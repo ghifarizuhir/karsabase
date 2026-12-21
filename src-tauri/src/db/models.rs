@@ -82,7 +82,6 @@ pub struct Block {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObjectDetail {
     pub object: ObjectSummary,
-    pub cover: String,
     pub property_values: Vec<PropertyValue>,
     pub blocks: Vec<Block>,
     pub file_mtime_ms: Option<i64>,
@@ -104,7 +103,6 @@ pub struct UpdateObjectInput {
     pub id: String,
     pub title: Option<String>,
     pub icon: Option<String>,
-    pub cover: Option<String>,
     pub type_id: Option<String>,
     pub folder_path: Option<String>,
 }
@@ -209,7 +207,6 @@ pub struct SearchResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ObjectWithProperties {
     pub object: ObjectSummary,
-    pub cover: String,
     pub property_values: Vec<PropertyValue>,
 }
 

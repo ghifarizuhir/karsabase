@@ -37,8 +37,8 @@ fn fetch_object_summary(conn: &Connection, object_id: &str) -> Result<ObjectSumm
 }
 
 pub fn get_object_detail(conn: &Connection, object_id: &str) -> Result<ObjectDetail> {
-    let (object, cover, file_mtime_ms, file_hash, frontmatter_raw) = conn.query_row(
-        "SELECT id, space_id, type_id, title, icon, cover, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at
+    let (object, file_mtime_ms, file_hash, frontmatter_raw) = conn.query_row(
+        "SELECT id, space_id, type_id, title, icon, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at
          FROM objects
          WHERE id = ?1",
         [object_id],
@@ -50,16 +50,15 @@ pub fn get_object_detail(conn: &Connection, object_id: &str) -> Result<ObjectDet
                     type_id: row.get(2)?,
                     title: row.get(3)?,
                     icon: row.get(4)?,
-                    folder_path: row.get(6)?,
-                    file_rel_path: row.get(7)?,
-                    is_archived: row.get::<_, i64>(11)? != 0,
-                    created_at: row.get(12)?,
-                    updated_at: row.get(13)?,
+                    folder_path: row.get(5)?,
+                    file_rel_path: row.get(6)?,
+                    is_archived: row.get::<_, i64>(10)? != 0,
+                    created_at: row.get(11)?,
+                    updated_at: row.get(12)?,
                 },
-                row.get::<_, String>(5)?,
-                row.get::<_, Option<i64>>(8)?,
-                row.get::<_, Option<String>>(9)?,
-                row.get::<_, String>(10)?,
+                row.get::<_, Option<i64>>(7)?,
+                row.get::<_, Option<String>>(8)?,
+                row.get::<_, String>(9)?,
             ))
         },
     )?;
@@ -101,7 +100,6 @@ pub fn get_object_detail(conn: &Connection, object_id: &str) -> Result<ObjectDet
 
     Ok(ObjectDetail {
         object,
-        cover,
         property_values,
         blocks,
         file_mtime_ms,
@@ -197,8 +195,8 @@ pub fn create_object(conn: &Connection, input: CreateObjectInput) -> Result<Obje
     };
 
     conn.execute(
-        "INSERT INTO objects (id, space_id, type_id, title, icon, cover, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7, ?8, ?9, '', 0, ?10, ?11)",
+        "INSERT INTO objects (id, space_id, type_id, title, icon, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, '', 0, ?10, ?11)",
         params![
             object_id,
             input.space_id,
@@ -265,7 +263,6 @@ pub fn update_object(conn: &Connection, input: UpdateObjectInput) -> Result<Obje
     let existing = get_object_detail(conn, &input.id)?;
     let title = input.title.unwrap_or(existing.object.title);
     let icon = input.icon.unwrap_or(existing.object.icon);
-    let cover = input.cover.unwrap_or(existing.cover);
     let type_id = input.type_id.unwrap_or(existing.object.type_id);
     let folder_path = input
         .folder_path
@@ -321,12 +318,11 @@ pub fn update_object(conn: &Connection, input: UpdateObjectInput) -> Result<Obje
 
     conn.execute(
         "UPDATE objects
-         SET title = ?1, icon = ?2, cover = ?3, type_id = ?4, folder_path = ?5, file_rel_path = ?6, file_mtime_ms = ?7, updated_at = ?8
-         WHERE id = ?9",
+         SET title = ?1, icon = ?2, type_id = ?3, folder_path = ?4, file_rel_path = ?5, file_mtime_ms = ?6, updated_at = ?7
+         WHERE id = ?8",
         params![
             title,
             icon,
-            cover,
             type_id,
             folder_path,
             next_file_rel_path,

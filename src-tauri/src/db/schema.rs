@@ -93,7 +93,6 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             type_id TEXT NOT NULL REFERENCES object_types(id) ON DELETE RESTRICT,
             title TEXT NOT NULL DEFAULT '',
             icon TEXT NOT NULL DEFAULT '',
-            cover TEXT NOT NULL DEFAULT '',
             folder_path TEXT NOT NULL DEFAULT '',
             file_rel_path TEXT,
             file_mtime_ms INTEGER,
@@ -265,6 +264,7 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         "viewport_json",
         "ALTER TABLE boards ADD COLUMN viewport_json TEXT NOT NULL DEFAULT ''",
     )?;
+    drop_column_if_exists(conn, "objects", "cover")?;
 
     conn.execute_batch(
         "
@@ -303,6 +303,17 @@ fn ensure_column_exists(
         .collect::<Result<Vec<_>>>()?;
     if !cols.iter().any(|c| c == column) {
         conn.execute(alter_sql, [])?;
+    }
+    Ok(())
+}
+
+fn drop_column_if_exists(conn: &Connection, table: &str, column: &str) -> Result<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({})", table))?;
+    let cols = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<Result<Vec<_>>>()?;
+    if cols.iter().any(|c| c == column) {
+        conn.execute(&format!("ALTER TABLE {} DROP COLUMN {}", table, column), [])?;
     }
     Ok(())
 }

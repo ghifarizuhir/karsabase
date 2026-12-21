@@ -51,7 +51,6 @@ fn update_object_updates_fields_and_fts() {
             id: obj.id.clone(),
             title: Some("Renamed Architecture Doc".to_string()),
             icon: Some("book".to_string()),
-            cover: Some("#1e293b".to_string()),
             type_id: None,
             folder_path: None,
         },
@@ -61,8 +60,7 @@ fn update_object_updates_fields_and_fts() {
     assert_eq!(updated.title, "Renamed Architecture Doc");
     assert_eq!(updated.icon, "book");
 
-    let detail = get_object_detail(&conn, &obj.id).expect("detail");
-    assert_eq!(detail.cover, "#1e293b");
+    let _detail = get_object_detail(&conn, &obj.id).expect("detail");
 
     assert!(fts_search_ids(&conn, "Welcome").is_empty());
     assert_eq!(fts_search_ids(&conn, "Architecture"), vec![obj.id.clone()]);

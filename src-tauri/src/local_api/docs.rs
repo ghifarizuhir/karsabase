@@ -263,7 +263,6 @@ const API_INDEX_JSON: &str = r##"{
         "body_markdown": "markdown body without frontmatter",
         "frontmatter_raw": "raw frontmatter block (may be empty)",
         "has_frontmatter": "boolean",
-        "cover": "string",
         "blocks": ["Block"],
         "properties": {"<property_key>": "parsed value"},
         "property_values": ["PropertyValue"],

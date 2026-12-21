@@ -144,57 +144,51 @@ pub fn list_objects_with_properties(
     space_id: &str,
     type_id: Option<&str>,
 ) -> Result<Vec<ObjectWithProperties>> {
-    let objects: Vec<(ObjectSummary, String)>;
+    let objects: Vec<ObjectSummary>;
     if let Some(tid) = type_id.filter(|s| !s.trim().is_empty()) {
         let mut stmt = conn.prepare(
-            "SELECT id, space_id, type_id, title, icon, cover, folder_path, file_rel_path, is_archived, created_at, updated_at
+            "SELECT id, space_id, type_id, title, icon, folder_path, file_rel_path, is_archived, created_at, updated_at
              FROM objects
              WHERE space_id = ?1 AND type_id = ?2 AND is_archived = 0
              ORDER BY updated_at DESC, rowid DESC",
         )?;
         objects = stmt
             .query_map(params![space_id, tid], |row| {
-                Ok((
-                    ObjectSummary {
-                        id: row.get(0)?,
-                        space_id: row.get(1)?,
-                        type_id: row.get(2)?,
-                        title: row.get(3)?,
-                        icon: row.get(4)?,
-                        folder_path: row.get(6)?,
-                        file_rel_path: row.get(7)?,
-                        is_archived: row.get::<_, i64>(8)? != 0,
-                        created_at: row.get(9)?,
-                        updated_at: row.get(10)?,
-                    },
-                    row.get::<_, String>(5)?,
-                ))
+                Ok(ObjectSummary {
+                    id: row.get(0)?,
+                    space_id: row.get(1)?,
+                    type_id: row.get(2)?,
+                    title: row.get(3)?,
+                    icon: row.get(4)?,
+                    folder_path: row.get(5)?,
+                    file_rel_path: row.get(6)?,
+                    is_archived: row.get::<_, i64>(7)? != 0,
+                    created_at: row.get(8)?,
+                    updated_at: row.get(9)?,
+                })
             })?
             .collect::<Result<Vec<_>>>()?;
     } else {
         let mut stmt = conn.prepare(
-            "SELECT id, space_id, type_id, title, icon, cover, folder_path, file_rel_path, is_archived, created_at, updated_at
+            "SELECT id, space_id, type_id, title, icon, folder_path, file_rel_path, is_archived, created_at, updated_at
              FROM objects
              WHERE space_id = ?1 AND is_archived = 0
              ORDER BY updated_at DESC, rowid DESC",
         )?;
         objects = stmt
             .query_map([space_id], |row| {
-                Ok((
-                    ObjectSummary {
-                        id: row.get(0)?,
-                        space_id: row.get(1)?,
-                        type_id: row.get(2)?,
-                        title: row.get(3)?,
-                        icon: row.get(4)?,
-                        folder_path: row.get(6)?,
-                        file_rel_path: row.get(7)?,
-                        is_archived: row.get::<_, i64>(8)? != 0,
-                        created_at: row.get(9)?,
-                        updated_at: row.get(10)?,
-                    },
-                    row.get::<_, String>(5)?,
-                ))
+                Ok(ObjectSummary {
+                    id: row.get(0)?,
+                    space_id: row.get(1)?,
+                    type_id: row.get(2)?,
+                    title: row.get(3)?,
+                    icon: row.get(4)?,
+                    folder_path: row.get(5)?,
+                    file_rel_path: row.get(6)?,
+                    is_archived: row.get::<_, i64>(7)? != 0,
+                    created_at: row.get(8)?,
+                    updated_at: row.get(9)?,
+                })
             })?
             .collect::<Result<Vec<_>>>()?;
     }
@@ -242,11 +236,10 @@ pub fn list_objects_with_properties(
 
     let result = objects
         .into_iter()
-        .map(|(object, cover)| {
+        .map(|object| {
             let property_values = pv_map.remove(&object.id).unwrap_or_default();
             ObjectWithProperties {
                 object,
-                cover,
                 property_values,
             }
         })

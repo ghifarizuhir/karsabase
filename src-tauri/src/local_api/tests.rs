@@ -388,7 +388,7 @@ fn agent_ops_validate_resources_queries_and_enrich_payloads() {
         .contains("title:"));
     assert!(!payload["blocks"].as_array().unwrap().is_empty());
     assert!(payload["property_values"].is_array());
-    assert!(payload["cover"].is_string());
+    assert!(payload.get("cover").is_none());
 
     // UUID validation / normalization / missing resources.
     let normalized =

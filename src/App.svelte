@@ -18,7 +18,6 @@
   import ToastHost, { type ToastItem } from "$lib/components/ToastHost.svelte";
   import { initSettings } from "$lib/settings.svelte";
   import {
-    COVER_PRESETS,
     archiveObject,
     checkForUpdate,
     checkObjectDiskStatus,
@@ -180,7 +179,6 @@
   let archivedItems = $state<ObjectSummary[]>([]);
 
   let showIconPicker = $state(false);
-  let showCoverPicker = $state(false);
 
   let titleDraft = $state("");
   let titleInputEl = $state<HTMLInputElement | null>(null);
@@ -437,7 +435,6 @@
     showSpacesMenu = false;
     confirmDelete = false;
     showIconPicker = false;
-    showCoverPicker = false;
   }
 
   function showError(err: unknown) {
@@ -1267,19 +1264,6 @@
     }
   }
 
-  async function handleUpdateCover(cover: string) {
-    if (!selectedObjectId) return;
-    showCoverPicker = false;
-    try {
-      await updateObject({ id: selectedObjectId, cover });
-      if (activeObjectDetail?.object.id === selectedObjectId) {
-        activeObjectDetail = { ...activeObjectDetail, cover };
-      }
-    } catch (err) {
-      showError(err);
-    }
-  }
-
   async function handleExportMarkdownById(objectId: string) {
     const targetObj = snapshot?.objects.find((o) => o.id === objectId);
     if (!targetObj) return;
@@ -2016,30 +2000,6 @@
         bind:this={editorScrollEl}
         onscroll={updateActiveHeading}
       >
-        {#if activeObjectDetail && activeObjectDetail.cover}
-          <div class="cover-banner" style={`background: ${activeObjectDetail.cover}`}>
-            <div class="cover-actions">
-              <button
-                type="button"
-                class="cover-btn"
-                onclick={() => {
-                  showCoverPicker = !showCoverPicker;
-                  showIconPicker = false;
-                }}
-              >
-                Change cover
-              </button>
-              <button
-                type="button"
-                class="cover-btn"
-                onclick={() => handleUpdateCover("")}
-              >
-                Remove
-              </button>
-            </div>
-          </div>
-        {/if}
-
         <section class="editor-canvas">
           {#if activeObjectDetail}
             {@const docTypeColor = typeColorForKey(selectedType?.key)}
@@ -2059,40 +2019,6 @@
                   />
                   <span class="doc-type-label">{selectedType?.name ?? "Page"}</span>
                 </span>
-
-                <div
-                  class="doc-quick-add"
-                  class:visible={showCoverPicker}
-                >
-                  {#if !activeObjectDetail.cover}
-                    <button
-                      type="button"
-                      class="subtle-meta-btn"
-                      onclick={() => {
-                        showCoverPicker = !showCoverPicker;
-                      }}
-                    >
-                      Add cover
-                    </button>
-                  {/if}
-                </div>
-
-                {#if showCoverPicker}
-                  <div class="picker-popover">
-                    <div class="cover-swatches">
-                      {#each COVER_PRESETS as preset (preset.id)}
-                        <button
-                          type="button"
-                          class="cover-swatch"
-                          style={`background: ${preset.value}`}
-                          onclick={() => handleUpdateCover(preset.value)}
-                        >
-                          <span>{preset.label}</span>
-                        </button>
-                      {/each}
-                    </div>
-                  </div>
-                {/if}
               </div>
 
               <input
@@ -2510,41 +2436,6 @@
     flex-direction: column;
   }
 
-  .cover-banner {
-    position: relative;
-    width: 100%;
-    height: 140px;
-    flex-shrink: 0;
-  }
-
-  .cover-actions {
-    position: absolute;
-    right: 20px;
-    bottom: 12px;
-    display: flex;
-    gap: 6px;
-    opacity: 0;
-    transition: opacity 140ms ease;
-  }
-
-  .cover-banner:hover .cover-actions {
-    opacity: 1;
-  }
-
-  .cover-btn {
-    padding: 4px 10px;
-    border-radius: var(--radius-sm);
-    background: rgba(20, 20, 20, 0.78);
-    border: 1px solid rgba(var(--ink-rgb), 0.18);
-    color: #ececec;
-    font-size: 11px;
-    backdrop-filter: blur(6px);
-  }
-
-  .cover-btn:hover {
-    background: rgba(20, 20, 20, 0.94);
-  }
-
   .editor-canvas {
     padding: 28px 64px 72px;
     max-width: 920px;
@@ -2578,48 +2469,6 @@
     background: var(--bg-surface);
   }
 
-  .doc-quick-add {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    opacity: 0;
-    transition: opacity 130ms ease;
-  }
-
-  .doc-header:hover .doc-quick-add,
-  .doc-quick-add.visible {
-    opacity: 1;
-  }
-
-  .subtle-meta-btn {
-    font-size: 12px;
-    color: var(--text-muted);
-    padding: 2px 6px;
-    border-radius: var(--radius-sm);
-  }
-
-  .subtle-meta-btn:hover {
-    color: var(--text-primary);
-    background: var(--bg-surface);
-  }
-
-  .picker-popover {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
-    z-index: 35;
-    background: var(--bg-surface);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    padding: 10px;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    transform-origin: top left;
-    animation: menuPopIn var(--dur-fast) var(--ease-out);
-  }
-
   .doc-type-badge {
     display: inline-flex;
     align-items: center;
@@ -2634,27 +2483,6 @@
 
   .doc-type-label {
     letter-spacing: -0.005em;
-  }
-
-  .cover-swatches {
-    display: grid;
-    grid-template-columns: repeat(5, 84px);
-    gap: 6px;
-  }
-
-  .cover-swatch {
-    height: 46px;
-    border-radius: 6px;
-    border: 1px solid rgba(var(--ink-rgb), 0.16);
-    display: flex;
-    align-items: flex-end;
-    padding: 4px 6px;
-    font-size: 10px;
-    color: #ececec;
-  }
-
-  .cover-swatch:hover {
-    border-color: rgba(255, 255, 255, 0.55);
   }
 
   .doc-title-input {

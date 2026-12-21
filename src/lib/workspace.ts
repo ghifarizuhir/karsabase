@@ -231,7 +231,6 @@ export interface SearchResult {
 
 export interface ObjectWithProperties {
   object: ObjectSummary;
-  cover: string;
   property_values: PropertyValue[];
 }
 
@@ -285,34 +284,6 @@ export function typeColorForKey(key: string | undefined): string {
   }
 }
 
-export const COVER_PRESETS: { id: string; label: string; value: string }[] = [
-  {
-    id: "obsidian-violet",
-    label: "Violet",
-    value: "linear-gradient(135deg, #2e1065 0%, #1e1b4b 55%, #0f172a 100%)",
-  },
-  {
-    id: "deep-ocean",
-    label: "Ocean",
-    value: "linear-gradient(135deg, #0c4a6e 0%, #1e3a5f 55%, #0f172a 100%)",
-  },
-  {
-    id: "emerald-dusk",
-    label: "Emerald",
-    value: "linear-gradient(135deg, #064e3b 0%, #134e4a 55%, #0f172a 100%)",
-  },
-  {
-    id: "warm-amber",
-    label: "Amber",
-    value: "linear-gradient(135deg, #78350f 0%, #451a03 55%, #1c1917 100%)",
-  },
-  {
-    id: "rose-night",
-    label: "Rose",
-    value: "linear-gradient(135deg, #881337 0%, #4c0519 55%, #18181b 100%)",
-  },
-];
-
 export function spaceInitial(name: string | undefined): string {
   const trimmed = (name ?? "").trim();
   return trimmed ? trimmed.charAt(0).toUpperCase() : "S";
@@ -346,7 +317,6 @@ export interface BacklinkItem {
 
 export interface ObjectDetail {
   object: ObjectSummary;
-  cover: string;
   property_values: PropertyValue[];
   blocks: Block[];
   file_mtime_ms: number | null;
@@ -375,7 +345,6 @@ export interface UpdateObjectInput {
   id: string;
   title?: string;
   icon?: string;
-  cover?: string;
   type_id?: string;
   folder_path?: string;
 }
@@ -1147,7 +1116,6 @@ const previewState: {
   const details = new Map<string, ObjectDetail>();
   details.set("obj-welcome", {
     object: { ...snapshot.objects[0] },
-    cover: "",
     property_values: [],
     file_mtime_ms: null,
     file_hash: null,
@@ -1201,7 +1169,6 @@ const previewState: {
 
   details.set("obj-guide-editor", {
     object: { ...snapshot.objects[1] },
-    cover: "",
     property_values: [],
     file_mtime_ms: null,
     file_hash: null,
@@ -1254,7 +1221,6 @@ const previewState: {
 
   details.set("obj-guide-objects", {
     object: { ...snapshot.objects[2] },
-    cover: "",
     property_values: [],
     file_mtime_ms: null,
     file_hash: null,
@@ -1300,7 +1266,6 @@ const previewState: {
 
   details.set("obj-guide-boards", {
     object: { ...snapshot.objects[3] },
-    cover: "",
     property_values: [],
     file_mtime_ms: null,
     file_hash: null,
@@ -1341,7 +1306,6 @@ const previewState: {
 
   details.set("obj-guide-ai", {
     object: { ...snapshot.objects[4] },
-    cover: "",
     property_values: [],
     file_mtime_ms: null,
     file_hash: null,
@@ -1533,7 +1497,6 @@ export async function getObjectDetail(objectId: string): Promise<ObjectDetail> {
   }
   return {
     object: { ...detail.object },
-    cover: detail.cover,
     property_values: detail.property_values.map((pv) => ({ ...pv })),
     blocks: detail.blocks.map((b) => ({ ...b })),
     file_mtime_ms: detail.file_mtime_ms,
@@ -1578,7 +1541,6 @@ export async function createObject(
   previewState.snapshot.objects = [obj, ...previewState.snapshot.objects];
   const detail: ObjectDetail = {
     object: { ...obj },
-    cover: "",
     property_values: [],
     file_mtime_ms: null,
     file_hash: null,
@@ -1611,7 +1573,6 @@ export async function updateObject(
 
   if (input.title !== undefined) detail.object.title = input.title;
   if (input.icon !== undefined) detail.object.icon = input.icon;
-  if (input.cover !== undefined) detail.cover = input.cover;
   if (input.type_id !== undefined) detail.object.type_id = input.type_id;
   if (input.folder_path !== undefined) {
     const nextFolder = normalizeFolderPath(input.folder_path);
@@ -1888,7 +1849,6 @@ export async function listObjectsWithProperties(
       const detail = previewState.details.get(o.id);
       return {
         object: { ...o },
-        cover: detail?.cover ?? "",
         property_values: (detail?.property_values ?? []).map((pv) => ({ ...pv })),
       };
     });

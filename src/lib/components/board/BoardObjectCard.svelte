@@ -168,8 +168,6 @@
     mermaidKeys.clear();
   });
 
-  const hasCover = $derived(Boolean(detail?.cover && !isBoardObj && obj));
-
   const cardStyle = $derived(
     [
       `left:${rect.x}px`,
@@ -235,10 +233,6 @@
   </div>
 
   <div class="obj-inner">
-    {#if hasCover}
-      <div class="obj-cover" style={`background:${detail?.cover};`}></div>
-    {/if}
-
     <div class="obj-header">
       {#if obj}
         <span class="obj-icon">
@@ -433,12 +427,6 @@
     flex-direction: column;
     overflow: hidden;
     border-radius: 8px;
-  }
-
-  .obj-cover {
-    height: 22px;
-    flex-shrink: 0;
-    opacity: 0.9;
   }
 
   .obj-header {

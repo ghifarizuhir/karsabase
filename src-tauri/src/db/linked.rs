@@ -139,8 +139,8 @@ pub fn import_space_from_folder(
         }
 
         tx.execute(
-            "INSERT INTO objects (id, space_id, type_id, title, icon, cover, folder_path, is_archived, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, 0, ?7, ?8)",
+            "INSERT INTO objects (id, space_id, type_id, title, icon, folder_path, is_archived, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)",
             params![object_id, space_id, page_type_id, item.title, "", folder_path, ts, ts],
         )?;
 
@@ -349,8 +349,8 @@ pub fn sync_linked_space(
         } else {
             let new_id = Uuid::new_v4().to_string();
             tx.execute(
-                "INSERT INTO objects (id, space_id, type_id, title, icon, cover, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, '', '', ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11)",
+                "INSERT INTO objects (id, space_id, type_id, title, icon, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, '', ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11)",
                 params![
                     new_id,
                     space_id,
@@ -440,8 +440,8 @@ pub fn sync_linked_space(
             };
             let new_id = Uuid::new_v4().to_string();
             tx.execute(
-                "INSERT INTO objects (id, space_id, type_id, title, icon, cover, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, 'layout-dashboard', '', ?5, ?6, ?7, ?8, '', 0, ?9, ?10)",
+                "INSERT INTO objects (id, space_id, type_id, title, icon, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, 'layout-dashboard', ?5, ?6, ?7, ?8, '', 0, ?9, ?10)",
                 params![
                     new_id,
                     space_id,
