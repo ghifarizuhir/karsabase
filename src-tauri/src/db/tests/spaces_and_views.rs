@@ -9,7 +9,7 @@ fn migrations_and_seed_populate_default_space() {
     let snapshot = load_workspace_snapshot(&conn).expect("load snapshot");
     assert_eq!(snapshot.spaces.len(), 1);
     assert_eq!(snapshot.spaces[0].name, "Personal Space");
-    assert_eq!(snapshot.object_types.len(), 5);
+    assert_eq!(snapshot.object_types.len(), 4);
     assert_eq!(snapshot.property_defs.len(), 5);
     assert_eq!(snapshot.objects.len(), 5);
     assert!(snapshot
@@ -227,7 +227,6 @@ fn spaces_crud_seeds_defaults_and_blocks_deleting_last_space() {
         CreateSpaceInput {
             name: "Work Space".to_string(),
             icon: Some("💼".to_string()),
-            ..Default::default()
         },
     )
     .expect("create work space");
@@ -238,7 +237,7 @@ fn spaces_crud_seeds_defaults_and_blocks_deleting_last_space() {
         load_workspace_snapshot_for_space(&conn, Some(&work.id)).expect("work snapshot");
     assert_eq!(work_snap.spaces.len(), 2);
     assert_eq!(work_snap.active_space_id, work.id);
-    assert_eq!(work_snap.object_types.len(), 5);
+    assert_eq!(work_snap.object_types.len(), 4);
     assert_eq!(work_snap.property_defs.len(), 5);
     assert_eq!(work_snap.objects.len(), 0);
     assert_eq!(
@@ -403,81 +402,21 @@ fn folder_crud_rename_delete_and_legacy_migration() {
 }
 
 #[test]
-fn space_templates_seed_cleanly_without_collisions_and_respect_sample_toggle() {
+fn new_space_seeds_canonical_object_types_and_tags() {
     let mut conn = setup_test_db();
-    let templates = list_space_templates();
-    assert_eq!(templates.len(), 5);
-
-    // Unknown template fails cleanly without leaving an orphan space.
-    let before_spaces = load_workspace_snapshot(&conn).expect("before").spaces.len();
-    assert!(create_space(
+    let created = create_space(
         &mut conn,
         CreateSpaceInput {
-            name: "Invalid".to_string(),
-            icon: Some("✨".to_string()),
-            template_key: Some("does_not_exist".to_string()),
-            include_samples: Some(true),
+            name: "Product".to_string(),
+            icon: None,
         },
     )
-    .is_err());
-    assert_eq!(
-        load_workspace_snapshot(&conn).expect("after").spaces.len(),
-        before_spaces
-    );
+    .expect("create space");
+    assert_eq!(created.icon, "");
 
-    // Blank with include_samples = true creates general Getting Started doc.
-    let blank_with_guide = create_space(
-        &mut conn,
-        CreateSpaceInput {
-            name: "Blank Guided".to_string(),
-            icon: Some("✨".to_string()),
-            template_key: Some("blank".to_string()),
-            include_samples: Some(true),
-        },
-    )
-    .expect("blank guided");
-    let blank_snap = load_workspace_snapshot_for_space(&conn, Some(&blank_with_guide.id)).unwrap();
-    assert_eq!(blank_snap.objects.len(), 1);
-    assert_eq!(blank_snap.objects[0].title, "Getting Started");
-
-    for tpl in templates.iter().filter(|t| t.key != "blank") {
-        // Without samples: schema, views, and folders only (0 objects).
-        let bare = create_space(
-            &mut conn,
-            CreateSpaceInput {
-                name: format!("{} Bare", tpl.name),
-                icon: Some(tpl.icon.clone()),
-                template_key: Some(tpl.key.clone()),
-                include_samples: Some(false),
-            },
-        )
-        .expect("bare template space");
-        let bare_snap = load_workspace_snapshot_for_space(&conn, Some(&bare.id)).unwrap();
-        assert_eq!(bare_snap.objects.len(), 0);
-        assert!(bare_snap.object_types.iter().any(|t| t.key == "page"));
-        assert!(bare_snap.object_types.iter().any(|t| t.key == "board"));
-        // Zero _2 key collisions!
-        assert!(bare_snap
-            .property_defs
-            .iter()
-            .all(|p| !p.key.ends_with("_2")));
-        assert!(!bare_snap.folders.is_empty());
-
-        // With samples: Getting Started doc + starter board & FTS indexed.
-        let full = create_space(
-            &mut conn,
-            CreateSpaceInput {
-                name: format!("{} Full", tpl.name),
-                icon: Some(tpl.icon.clone()),
-                template_key: Some(tpl.key.clone()),
-                include_samples: Some(true),
-            },
-        )
-        .expect("full template space");
-        let full_snap = load_workspace_snapshot_for_space(&conn, Some(&full.id)).unwrap();
-        assert!(!full_snap.objects.is_empty());
-        assert!(full_snap.objects[0].title.starts_with("Getting Started"));
-        let hits = search_objects(&conn, &full.id, "Getting Started", Some(10)).unwrap();
-        assert!(!hits.is_empty());
-    }
+    let snap = load_workspace_snapshot_for_space(&conn, Some(&created.id)).unwrap();
+    let mut keys: Vec<&str> = snap.object_types.iter().map(|t| t.key.as_str()).collect();
+    keys.sort();
+    assert_eq!(keys, vec!["board", "bookmark", "page", "task"]);
+    assert!(snap.property_defs.iter().any(|p| p.key == "tags"));
 }

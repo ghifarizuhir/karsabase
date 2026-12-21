@@ -151,7 +151,7 @@ fn import_space_from_folder_creates_space_blocks_tags_and_fts() {
     let snap = load_workspace_snapshot_for_space(&conn, Some(&result.space.id))
         .expect("load imported space snapshot");
     assert_eq!(snap.objects.len(), 2);
-    assert_eq!(snap.object_types.len(), 5);
+    assert_eq!(snap.object_types.len(), 4);
 
     let alpha = snap
         .objects

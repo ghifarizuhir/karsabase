@@ -53,28 +53,27 @@ pub(super) fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<S
     }
 
     let page_type_id = Uuid::new_v4().to_string();
-    let note_type_id = Uuid::new_v4().to_string();
     let task_type_id = Uuid::new_v4().to_string();
     let bookmark_type_id = Uuid::new_v4().to_string();
+    let board_type_id = Uuid::new_v4().to_string();
 
     let types = [
-        (&page_type_id, "page", "Page", "file-text", "[]", "document"),
         (
-            &note_type_id,
-            "note",
-            "Note",
-            "sticky-note",
-            &format!(r#"["{}"]"#, tags_prop_id),
-            "note",
+            &page_type_id,
+            "page",
+            "Page",
+            "file-text",
+            format!(r#"["{}"]"#, tags_prop_id),
+            "document",
         ),
         (
             &task_type_id,
             "task",
             "Task",
             "check-square",
-            &format!(
-                r#"["{}","{}","{}"]"#,
-                status_prop_id, priority_prop_id, due_prop_id
+            format!(
+                r#"["{}","{}","{}","{}"]"#,
+                status_prop_id, priority_prop_id, due_prop_id, tags_prop_id
             ),
             "task",
         ),
@@ -83,8 +82,16 @@ pub(super) fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<S
             "bookmark",
             "Bookmark",
             "bookmark",
-            &format!(r#"["{}","{}"]"#, url_prop_id, tags_prop_id),
+            format!(r#"["{}","{}"]"#, url_prop_id, tags_prop_id),
             "card",
+        ),
+        (
+            &board_type_id,
+            "board",
+            "Board",
+            "layout-dashboard",
+            format!(r#"["{}"]"#, tags_prop_id),
+            "board",
         ),
     ];
 
@@ -95,8 +102,6 @@ pub(super) fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<S
             params![id, space_id, key, name, icon, default_props, layout],
         )?;
     }
-
-    ensure_board_type(conn, space_id)?;
 
     // Seed default views for Tasks (Table + Kanban grouped by Status).
     conn.execute(
@@ -230,7 +235,7 @@ pub fn seed_defaults_if_empty(conn: &Connection) -> Result<()> {
             },
             SeedBlock {
                 block_type: "bullet_list",
-                text: "Objects, Tasks & Views — organize Pages, Notes, Tasks, Bookmarks, and Boards with Table, Kanban, List, and Gallery views.",
+                text: "Objects, Tasks & Views — organize Pages, Tasks, Bookmarks, and Boards with Tags plus Table, Kanban, List, and Gallery views.",
                 props_json: "{}",
             },
             SeedBlock {
@@ -362,7 +367,7 @@ pub fn seed_defaults_if_empty(conn: &Connection) -> Result<()> {
             SeedBlock {
                 block_type: "table",
                 text: "",
-                props_json: r#"{"headers":["Type","Default Properties","Use Case"],"rows":[["Page","None","Docs, guides, project specs"],["Note","Tags","Quick thoughts & meeting notes"],["Task","Status, Priority, Due Date","Trackable work items"],["Bookmark","URL, Tags","Saved links & references"],["Board","Freeform Canvas","Diagrams, brainstorming & cards"]]}"#,
+                props_json: r#"{"headers":["Type","Default Properties","Use Case"],"rows":[["Page","Tags","Docs, notes, guides, project specs"],["Task","Status, Priority, Due Date, Tags","Trackable work items"],["Bookmark","URL, Tags","Saved links & references"],["Board","Tags","Freeform canvas for diagrams & cards"]]}"#,
             },
             SeedBlock {
                 block_type: "heading_2",

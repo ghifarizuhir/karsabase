@@ -14,7 +14,6 @@
     parseViewSorts,
     parsePropertyValue,
     typeColorForKey,
-    type CreateObjectTypeInput,
     type CreateViewInput,
     type ObjectType,
     type ObjectWithProperties,
@@ -35,7 +34,6 @@
     savedViews: ViewDef[];
     onOpenObject: (objectId: string) => void;
     onSelectType?: (typeId: string | null) => void | Promise<void>;
-    onCreateType?: (input: CreateObjectTypeInput) => Promise<ObjectType | null>;
     onUpdateProperty: (objectId: string, propertyId: string, valueJson: string) => void | Promise<void>;
     onCreateObject: (typeId: string, initialProp?: { propertyId: string; valueJson: string }) => void | Promise<void>;
     onSaveView: (input: CreateViewInput) => Promise<ViewDef | null>;
@@ -51,7 +49,6 @@
     savedViews,
     onOpenObject,
     onSelectType,
-    onCreateType,
     onUpdateProperty,
     onCreateObject,
     onSaveView,
@@ -79,11 +76,37 @@
   let showSaveViewForm = $state(false);
   let newViewName = $state("");
   let isSavingView = $state(false);
+  let activeTagFilter = $state<string | null>(null);
 
-  let showNewTypeForm = $state(false);
-  let newTypeName = $state("");
-  let newTypeLayout = $state("document");
-  let isCreatingType = $state(false);
+  let tagsPropDef = $derived(
+    propertyDefs.find((p) => p.key === "tags" && p.data_type === "multi_select") ?? null
+  );
+
+  let availableTags = $derived.by(() => {
+    if (!tagsPropDef) return [] as { name: string; count: number }[];
+    const counts = new Map<string, number>();
+    for (const item of items) {
+      const raw = item.property_values.find((pv) => pv.property_id === tagsPropDef.id)?.value_json;
+      const parsed = raw ? parsePropertyValue(raw) : [];
+      if (Array.isArray(parsed)) {
+        for (const tag of parsed) {
+          if (typeof tag === "string") {
+            const clean = tag.trim();
+            if (clean) counts.set(clean, (counts.get(clean) ?? 0) + 1);
+          }
+        }
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  });
+
+  $effect(() => {
+    if (activeTagFilter && !availableTags.some((t) => t.name === activeTagFilter)) {
+      activeTagFilter = null;
+    }
+  });
 
   let selectProps = $derived(
     propertyDefs.filter((p) => p.data_type === "select")
@@ -221,6 +244,16 @@
       ? items.filter((item) => (item.object.title || "Untitled").toLowerCase().includes(q))
       : [...items];
 
+    if (activeTagFilter && tagsPropDef) {
+      const targetTag = activeTagFilter;
+      const tagsPropId = tagsPropDef.id;
+      list = list.filter((item) => {
+        const raw = item.property_values.find((pv) => pv.property_id === tagsPropId)?.value_json;
+        const parsed = raw ? parsePropertyValue(raw) : [];
+        return Array.isArray(parsed) && parsed.some((t) => typeof t === "string" && t.trim() === targetTag);
+      });
+    }
+
     if (activeFilters.length > 0) {
       list = list.filter((item) =>
         activeFilters.every((rule) => matchesViewFilter(item, rule))
@@ -317,29 +350,6 @@
       isSavingView = false;
     }
   }
-
-  async function submitNewType(e: SubmitEvent) {
-    e.preventDefault();
-    const trimmed = newTypeName.trim();
-    if (!trimmed || !spaceId || !onCreateType || isCreatingType) return;
-    isCreatingType = true;
-    try {
-      const created = await onCreateType({
-        space_id: spaceId,
-        name: trimmed,
-        layout: newTypeLayout,
-        icon: "layers",
-      });
-      if (created) {
-        newTypeName = "";
-        newTypeLayout = "document";
-        showNewTypeForm = false;
-        onSelectType?.(created.id);
-      }
-    } finally {
-      isCreatingType = false;
-    }
-  }
 </script>
 
 <section class="collection-page">
@@ -389,45 +399,37 @@
             <span>{typeItem.name}s</span>
           </button>
         {/each}
+      </div>
+    {/if}
 
-        {#if onCreateType}
+    {#if availableTags.length > 0}
+      <div class="tag-chips-bar" role="group" aria-label="Filter by tag">
+        <span class="tag-bar-label">
+          <Icon name="hash" size={12} color="var(--text-muted)" />
+          <span>Tags</span>
+        </span>
+        {#each availableTags as tag (tag.name)}
           <button
             type="button"
-            class="type-chip add-type-chip"
-            class:active={showNewTypeForm}
-            onclick={() => (showNewTypeForm = !showNewTypeForm)}
+            class="tag-chip"
+            class:active={activeTagFilter === tag.name}
+            onclick={() =>
+              (activeTagFilter = activeTagFilter === tag.name ? null : tag.name)}
           >
-            <Icon name={showNewTypeForm ? "x" : "plus"} size={12} />
-            <span>{showNewTypeForm ? "Cancel" : "Type"}</span>
+            <span>#{tag.name}</span>
+            <span class="tag-chip-count">{tag.count}</span>
+          </button>
+        {/each}
+        {#if activeTagFilter}
+          <button
+            type="button"
+            class="tag-clear-btn"
+            onclick={() => (activeTagFilter = null)}
+          >
+            Clear
           </button>
         {/if}
       </div>
-
-      {#if showNewTypeForm && onCreateType}
-        <form class="save-view-bar" onsubmit={submitNewType}>
-          <span class="save-view-label">New custom type:</span>
-          <input
-            class="filter-input"
-            type="text"
-            placeholder="Type name (e.g. Project)"
-            bind:value={newTypeName}
-            required
-          />
-          <select class="toolbar-select" aria-label="Type layout" bind:value={newTypeLayout}>
-            <option value="document">Document</option>
-            <option value="note">Note</option>
-            <option value="task">Task</option>
-            <option value="card">Card</option>
-          </select>
-          <button
-            type="submit"
-            class="new-primary-btn"
-            disabled={isCreatingType || !newTypeName.trim()}
-          >
-            {isCreatingType ? "Creating..." : "Create Type"}
-          </button>
-        </form>
-      {/if}
     {/if}
   </div>
 
@@ -794,6 +796,69 @@
     font-size: 28px;
     font-weight: 700;
     letter-spacing: -0.02em;
+  }
+
+  .tag-chips-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .tag-bar-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-right: 2px;
+  }
+
+  .tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  }
+
+  .tag-chip:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .tag-chip.active {
+    background: rgba(96, 165, 250, 0.14);
+    border-color: rgba(96, 165, 250, 0.45);
+    color: var(--accent-blue);
+  }
+
+  .tag-chip-count {
+    font-size: 10.5px;
+    opacity: 0.7;
+  }
+
+  .tag-clear-btn {
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+
+  .tag-clear-btn:hover {
+    color: var(--text-primary);
   }
 
   .toolbar-btn {

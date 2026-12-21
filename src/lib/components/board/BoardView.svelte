@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import {
-    displayObjectEmoji,
     getBoard,
     getObjectDetail,
     saveBoard,
@@ -2304,7 +2303,6 @@
       <div class="link-list">
         {#each linkCandidates as obj (obj.id)}
           {@const t = typesById.get(obj.type_id)}
-          {@const em = displayObjectEmoji(obj.icon)}
           <button
             type="button"
             class="link-item"
@@ -2314,11 +2312,7 @@
             }}
           >
             <span class="link-icon">
-              {#if em}
-                {em}
-              {:else}
-                <Icon name={iconNameForTypeKey(t?.key)} size={13} color={typeColorForKey(t?.key)} />
-              {/if}
+              <Icon name={iconNameForTypeKey(t?.key)} size={13} color={typeColorForKey(t?.key)} />
             </span>
             <span class="link-title">{obj.title.trim() || "Untitled"}</span>
             <span class="link-type">{t?.name ?? "Object"}</span>

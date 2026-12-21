@@ -931,7 +931,6 @@ export function formatLabel(title: string, count: number): string {
               <span class="nav-group-count">{spaces.length}</span>
             </div>
             {#each spaces as sp (sp.id)}
-              {@const emoji = spaceChipEmoji(sp)}
               {@const isCurrentWorkspace = sp.id === activeSpaceId}
               <button
                 type="button"
@@ -944,11 +943,7 @@ export function formatLabel(title: string, count: number): string {
                   class:current={isCurrentWorkspace}
                   aria-hidden="true"
                 >
-                  {#if emoji}
-                    {emoji}
-                  {:else}
-                    {spaceChipInitial(sp)}
-                  {/if}
+                  {spaceChipInitial(sp)}
                 </span>
                 <span class="nav-space-name">{sp.name}</span>
                 {#if isCurrentWorkspace}
@@ -1149,11 +1144,7 @@ export function formatLabel(title: string, count: number): string {
 
           <div class="identity-card">
             <div class="identity-avatar square" aria-hidden="true">
-              {#if spaceAvatarEmoji}
-                {spaceAvatarEmoji}
-              {:else}
-                {spaceInitial}
-              {/if}
+              {spaceInitial}
             </div>
             <div class="identity-info">
               <div class="identity-name-row">

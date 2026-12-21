@@ -53,7 +53,7 @@ pub fn import_space_from_folder(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("📁")
+        .unwrap_or("")
         .to_string();
 
     struct PreparedFile {
@@ -141,7 +141,7 @@ pub fn import_space_from_folder(
         tx.execute(
             "INSERT INTO objects (id, space_id, type_id, title, icon, cover, folder_path, is_archived, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, 0, ?7, ?8)",
-            params![object_id, space_id, page_type_id, item.title, "📄", folder_path, ts, ts],
+            params![object_id, space_id, page_type_id, item.title, "", folder_path, ts, ts],
         )?;
 
         let blocks = parse_markdown_to_blocks(&item.content);
@@ -228,7 +228,7 @@ pub fn open_linked_folder_space(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("📂")
+            .unwrap_or("")
             .to_string();
         let now = now_epoch_secs();
         let id = Uuid::new_v4().to_string();
@@ -350,7 +350,7 @@ pub fn sync_linked_space(
             let new_id = Uuid::new_v4().to_string();
             tx.execute(
                 "INSERT INTO objects (id, space_id, type_id, title, icon, cover, folder_path, file_rel_path, file_mtime_ms, file_hash, frontmatter_raw, is_archived, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, '📄', '', ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11)",
+                 VALUES (?1, ?2, ?3, ?4, '', '', ?5, ?6, ?7, ?8, ?9, 0, ?10, ?11)",
                 params![
                     new_id,
                     space_id,

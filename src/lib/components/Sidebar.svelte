@@ -7,9 +7,7 @@
   import {
     buildFolderTree,
     collectAncestorFolderPaths,
-    displayObjectEmoji,
     typeColorForKey,
-    type CreateObjectTypeInput,
     type ObjectSummary,
     type ObjectType,
   } from "$lib/workspace";
@@ -36,7 +34,6 @@
     onImportMarkdown: (file: File) => void | Promise<void>;
     onSelectObject: (objectId: string) => void;
     onCreateObject: (typeId: string, folderPath?: string) => void | Promise<void>;
-    onCreateType: (input: CreateObjectTypeInput) => Promise<ObjectType | null>;
     onCreateFolder?: (path: string) => Promise<boolean>;
     onRenameFolder?: (oldPath: string, newPath: string) => Promise<boolean>;
     onDeleteFolder?: (path: string) => Promise<void>;
@@ -69,7 +66,6 @@
     onImportMarkdown,
     onSelectObject,
     onCreateObject,
-    onCreateType,
     onCreateFolder,
     onRenameFolder,
     onDeleteFolder,
@@ -87,12 +83,7 @@
   let showFilterMenu = $state(false);
   let newFolderPath = $state("");
   let isRootDragOver = $state(false);
-  let showNewTypeForm = $state(false);
   let expandedBySpace = $state<Record<string, string[]>>({});
-
-  let newTypeName = $state("");
-  let newTypeLayout = $state("document");
-  let isCreatingType = $state(false);
   let fileInputEl = $state<HTMLInputElement | null>(null);
 
   let typeMap = $derived.by(() => {
@@ -281,32 +272,8 @@
     await onCreateObject(typeId);
   }
 
-  async function submitNewType(e: SubmitEvent) {
-    e.preventDefault();
-    const trimmed = newTypeName.trim();
-    if (!trimmed || !spaceId || isCreatingType) return;
-    isCreatingType = true;
-    try {
-      const created = await onCreateType({
-        space_id: spaceId,
-        name: trimmed,
-        layout: newTypeLayout,
-        icon: "layers",
-      });
-      if (created) {
-        newTypeName = "";
-        newTypeLayout = "document";
-        showNewTypeForm = false;
-        showFilterMenu = false;
-        onOpenCollection(created.id);
-      }
-    } finally {
-      isCreatingType = false;
-    }
-  }
   function selectTypeFilter(typeId: string | null) {
     showFilterMenu = false;
-    showNewTypeForm = false;
     if (onSetTypeFilter) {
       void onSetTypeFilter(typeId);
     } else {
@@ -320,7 +287,6 @@
     if (showNewObjectMenu) showNewObjectMenu = false;
     if (showFilterMenu) {
       showFilterMenu = false;
-      showNewTypeForm = false;
     }
   }}
 />
@@ -405,7 +371,6 @@
               showNewObjectMenu = false;
               showNewFolderInput = false;
               showFilterMenu = !showFilterMenu;
-              if (!showFilterMenu) showNewTypeForm = false;
             }}
           >
             <Icon name="filter" size={14} />
@@ -453,61 +418,6 @@
                   {/if}
                 </button>
               {/each}
-
-              <div class="filter-divider"></div>
-
-              {#if showNewTypeForm}
-                <form class="new-type-form" onsubmit={submitNewType}>
-                  <input
-                    use:focusOnMount
-                    class="form-input"
-                    type="text"
-                    placeholder="Type name (e.g. Project)"
-                    bind:value={newTypeName}
-                    required
-                    onkeydown={(e) => {
-                      if (e.key === "Escape") {
-                        showNewTypeForm = false;
-                        newTypeName = "";
-                      }
-                    }}
-                  />
-                  <select class="form-input" bind:value={newTypeLayout}>
-                    <option value="document">Document layout</option>
-                    <option value="note">Note layout</option>
-                    <option value="task">Task layout</option>
-                    <option value="card">Card layout</option>
-                  </select>
-                  <div class="new-type-actions">
-                    <button
-                      type="button"
-                      class="cancel-type-btn"
-                      onclick={() => {
-                        showNewTypeForm = false;
-                        newTypeName = "";
-                      }}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      class="submit-type-btn"
-                      disabled={isCreatingType || !newTypeName.trim()}
-                    >
-                      {isCreatingType ? "Creating..." : "Create"}
-                    </button>
-                  </div>
-                </form>
-              {:else}
-                <button
-                  type="button"
-                  class="filter-option new-type-trigger"
-                  onclick={() => (showNewTypeForm = true)}
-                >
-                  <Icon name="plus" size={13} color="var(--text-muted)" />
-                  <span class="filter-option-label">New custom type</span>
-                </button>
-              {/if}
             </div>
           {/if}
         </div>
@@ -606,7 +516,6 @@
           {#if folderTree.rootObjects.length > 0}
             {#each folderTree.rootObjects as obj (obj.id)}
               {@const objType = typeMap.get(obj.type_id)}
-              {@const emoji = displayObjectEmoji(obj.icon)}
               <div
                 class="sidebar-obj-row"
                 class:active={obj.id === selectedObjectId}
@@ -622,15 +531,11 @@
                   onclick={() => onSelectObject(obj.id)}
                 >
                   <span class="mini-icon">
-                    {#if emoji}
-                      {emoji}
-                    {:else}
-                      <Icon
-                        name={iconNameForTypeKey(objType?.key)}
-                        size={13}
-                        color={typeColorForKey(objType?.key)}
-                      />
-                    {/if}
+                    <Icon
+                      name={iconNameForTypeKey(objType?.key)}
+                      size={13}
+                      color={typeColorForKey(objType?.key)}
+                    />
                   </span>
                   <span class="item-text">{obj.title || "Untitled"}</span>
                 </button>
@@ -656,7 +561,6 @@
       <div class="cards-stack">
         {#each featuredObjects as obj (obj.id)}
           {@const objType = typeMap.get(obj.type_id)}
-          {@const emoji = displayObjectEmoji(obj.icon)}
           <div
             class="sidebar-obj-row card-row"
             class:active={obj.id === selectedObjectId}
@@ -668,15 +572,11 @@
               onclick={() => onSelectObject(obj.id)}
             >
               <span class="card-icon">
-                {#if emoji}
-                  {emoji}
-                {:else}
-                  <Icon
-                    name={iconNameForTypeKey(objType?.key)}
-                    size={15}
-                    color={typeColorForKey(objType?.key)}
-                  />
-                {/if}
+                <Icon
+                  name={iconNameForTypeKey(objType?.key)}
+                  size={15}
+                  color={typeColorForKey(objType?.key)}
+                />
               </span>
               <span class="card-title">{obj.title || "Untitled"}</span>
             </button>

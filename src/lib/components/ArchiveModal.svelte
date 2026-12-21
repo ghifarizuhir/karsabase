@@ -1,7 +1,8 @@
 <script lang="ts">
   import { fade, fly, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import { isEmojiIcon, type ObjectSummary, type ObjectType } from "$lib/workspace";
+  import Icon, { iconNameForTypeKey } from "./Icon.svelte";
+  import { typeColorForKey, type ObjectSummary, type ObjectType } from "$lib/workspace";
 
   interface Props {
     items: ObjectSummary[];
@@ -51,13 +52,19 @@
         <div class="empty-state">No archived objects in this space.</div>
       {:else}
         {#each items as obj (obj.id)}
+          {@const objType = objectTypes.find((t) => t.id === obj.type_id)}
           <div
             class="archive-row"
             out:slide={{ duration: 160, easing: cubicOut }}
           >
             <div class="row-info">
               <span class="row-title">
-                {#if isEmojiIcon(obj.icon)}{obj.icon} {/if}{obj.title || "Untitled"}
+                <Icon
+                  name={iconNameForTypeKey(objType?.key)}
+                  size={13}
+                  color={typeColorForKey(objType?.key)}
+                />
+                <span>{obj.title || "Untitled"}</span>
               </span>
               <span class="row-type">{typeNameMap.get(obj.type_id) ?? "Object"}</span>
             </div>

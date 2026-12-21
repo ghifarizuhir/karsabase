@@ -11,7 +11,6 @@ mod schema;
 mod search;
 mod seed;
 mod spaces;
-mod templates;
 mod views;
 
 pub use attachments::*;
@@ -27,7 +26,6 @@ pub use schema::*;
 pub use search::*;
 pub use seed::*;
 pub use spaces::*;
-pub use templates::*;
 pub use views::*;
 
 use rusqlite::{params, Connection, Result};

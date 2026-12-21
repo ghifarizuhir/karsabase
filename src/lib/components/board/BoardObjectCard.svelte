@@ -2,7 +2,6 @@
   import { onDestroy } from "svelte";
   import Icon, { iconNameForTypeKey } from "$lib/components/Icon.svelte";
   import {
-    displayObjectEmoji,
     parseBlockPlainText,
     parseBlockProps,
     parseBlockSpans,
@@ -53,7 +52,6 @@
 
   const color = $derived(colorById(el.color));
   const typeColor = $derived(typeColorForKey(objType?.key));
-  const emoji = $derived(obj ? displayObjectEmoji(obj.icon) : null);
   const accent = $derived(el.color && el.color !== "default" ? color.border : typeColor);
   const isBoardObj = $derived(objType?.layout === "board");
 
@@ -247,11 +245,7 @@
     <div class="obj-header">
       {#if obj}
         <span class="obj-icon">
-          {#if emoji}
-            <span class="obj-emoji">{emoji}</span>
-          {:else}
-            <Icon name={iconNameForTypeKey(objType?.key)} size={13} color={typeColor} />
-          {/if}
+          <Icon name={iconNameForTypeKey(objType?.key)} size={13} color={typeColor} />
         </span>
         <span class="obj-type">{objType?.name ?? "Object"}</span>
         {#if obj.folder_path}

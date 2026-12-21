@@ -253,10 +253,6 @@ pub struct UpdateViewInput {
 pub struct CreateSpaceInput {
     pub name: String,
     pub icon: Option<String>,
-    #[serde(default)]
-    pub template_key: Option<String>,
-    #[serde(default)]
-    pub include_samples: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

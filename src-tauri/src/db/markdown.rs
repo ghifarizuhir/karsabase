@@ -497,7 +497,7 @@ pub fn import_markdown_object(
             space_id: input.space_id,
             type_id: input.type_id,
             title: Some(input.title.trim().to_string()),
-            icon: Some("📄".to_string()),
+            icon: None,
             folder_path: None,
         },
     )?;

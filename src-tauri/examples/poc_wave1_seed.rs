@@ -337,7 +337,6 @@ fn seed_p2_pm_space(conn: &mut Connection) -> Result<(String, Value), String> {
         CreateSpaceInput {
             name: "Product Delivery".to_string(),
             icon: Some("kanban".to_string()),
-            ..Default::default()
         },
     )
     .map_err(|e| format!("create_space pm: {}", e))?;
@@ -783,7 +782,6 @@ fn seed_p3_hr_space(conn: &mut Connection) -> Result<(String, Value), String> {
         CreateSpaceInput {
             name: "People & HR".to_string(),
             icon: Some("users".to_string()),
-            ..Default::default()
         },
     )
     .map_err(|e| format!("create_space hr: {}", e))?;

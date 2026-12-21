@@ -183,7 +183,6 @@ fn seed_pm_space(conn: &mut Connection) -> Result<(String, Value), String> {
         CreateSpaceInput {
             name: "Product Delivery".to_string(),
             icon: Some("kanban".to_string()),
-            ..Default::default()
         },
     )
     .map_err(|e| format!("create_space pm: {}", e))?;
@@ -238,7 +237,6 @@ fn seed_p4_finance_space(conn: &mut Connection) -> Result<(String, Value), Strin
         CreateSpaceInput {
             name: "Finance Ops".to_string(),
             icon: Some("wallet".to_string()),
-            ..Default::default()
         },
     )
     .map_err(|e| format!("create_space finance: {}", e))?;

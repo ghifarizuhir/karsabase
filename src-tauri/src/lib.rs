@@ -30,19 +30,18 @@ use db::{
     get_attachment_image_data_url, get_board, get_db_data_version, get_linked_space_root,
     get_object_backlinks, get_object_detail, get_object_file_rel_path, get_setting,
     import_markdown_object, import_space_from_folder, list_archived_objects,
-    list_audit_log_filtered, list_object_attachments, list_objects_with_properties,
-    list_space_templates, list_views, load_workspace_snapshot_for_space, open_and_init,
-    open_linked_folder_space, record_audit, record_local_event, reload_object_from_disk,
-    rename_folder, resolve_db_path, save_board, save_object_blocks, search_objects,
-    set_property_value, set_setting, sync_linked_space, update_object, update_space, update_view,
-    AttachmentRecord, AuditLogEntry, AuditLogFilter, BacklinkItem, Block, BoardData,
-    CreateObjectInput, CreateObjectTypeInput, CreatePropertyDefInput, CreateSpaceInput,
-    CreateViewInput, FolderPathInput, ImportMarkdownInput, ImportSpaceFromFolderInput,
-    ImportSpaceFromFolderResult, LinkedSyncResult, NewAuditLog, ObjectDetail, ObjectDiskStatus,
-    ObjectSummary, ObjectType, ObjectWithProperties, OpenLinkedFolderInput, PropertyDef,
-    PropertyValue, RenameFolderInput, SaveBlocksInput, SaveBoardInput, SearchResult,
-    SetPropertyValueInput, Space, SpaceTemplateInfo, UpdateObjectInput, UpdateSpaceInput,
-    UpdateViewInput, ViewDef, WorkspaceSnapshot,
+    list_audit_log_filtered, list_object_attachments, list_objects_with_properties, list_views,
+    load_workspace_snapshot_for_space, open_and_init, open_linked_folder_space, record_audit,
+    record_local_event, reload_object_from_disk, rename_folder, resolve_db_path, save_board,
+    save_object_blocks, search_objects, set_property_value, set_setting, sync_linked_space,
+    update_object, update_space, update_view, AttachmentRecord, AuditLogEntry, AuditLogFilter,
+    BacklinkItem, Block, BoardData, CreateObjectInput, CreateObjectTypeInput,
+    CreatePropertyDefInput, CreateSpaceInput, CreateViewInput, FolderPathInput,
+    ImportMarkdownInput, ImportSpaceFromFolderInput, ImportSpaceFromFolderResult, LinkedSyncResult,
+    NewAuditLog, ObjectDetail, ObjectDiskStatus, ObjectSummary, ObjectType, ObjectWithProperties,
+    OpenLinkedFolderInput, PropertyDef, PropertyValue, RenameFolderInput, SaveBlocksInput,
+    SaveBoardInput, SearchResult, SetPropertyValueInput, Space, UpdateObjectInput,
+    UpdateSpaceInput, UpdateViewInput, ViewDef, WorkspaceSnapshot,
 };
 use rusqlite::Connection;
 use std::path::PathBuf;
@@ -262,11 +261,6 @@ fn update_view_cmd(
 fn delete_view_cmd(state: tauri::State<'_, DbState>, view_id: String) -> Result<(), String> {
     let conn = lock_conn(&state)?;
     delete_view(&conn, &view_id).map_err(|err| err.to_string())
-}
-
-#[tauri::command]
-fn list_space_templates_cmd() -> Vec<SpaceTemplateInfo> {
-    list_space_templates()
 }
 
 #[tauri::command]
@@ -971,7 +965,6 @@ pub fn run() {
             create_view_cmd,
             update_view_cmd,
             delete_view_cmd,
-            list_space_templates_cmd,
             list_attachments_cmd,
             attach_file_cmd,
             delete_attachment_cmd,

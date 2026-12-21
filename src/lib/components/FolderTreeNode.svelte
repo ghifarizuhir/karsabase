@@ -6,7 +6,6 @@
   import ObjectMoreMenu from "./ObjectMoreMenu.svelte";
   import Self from "./FolderTreeNode.svelte";
   import {
-    displayObjectEmoji,
     parentFolderPath,
     typeColorForKey,
     type FolderTreeNode,
@@ -310,7 +309,6 @@
 
       {#each node.objects as obj (obj.id)}
         {@const objType = typeMap.get(obj.type_id)}
-        {@const emoji = displayObjectEmoji(obj.icon)}
         <div
           class="tree-file-row"
           class:active={obj.id === selectedObjectId}
@@ -327,15 +325,11 @@
             onclick={() => onSelectObject(obj.id)}
           >
             <span class="file-icon">
-              {#if emoji}
-                {emoji}
-              {:else}
-                <Icon
-                  name={iconNameForTypeKey(objType?.key)}
-                  size={13}
-                  color={typeColorForKey(objType?.key)}
-                />
-              {/if}
+              <Icon
+                name={iconNameForTypeKey(objType?.key)}
+                size={13}
+                color={typeColorForKey(objType?.key)}
+              />
             </span>
             <span class="file-title">{obj.title || "Untitled"}</span>
           </button>

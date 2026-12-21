@@ -285,11 +285,6 @@ export function typeColorForKey(key: string | undefined): string {
   }
 }
 
-export const OBJECT_ICON_PRESETS: string[] = [
-  "📝", "📄", "✅", "💡", "🚀", "🌍", "📌", "⚡", "🎯",
-  "📚", "🔥", "🧪", "🎨", "🔖", "📅", "🧠", "🛠️", "✨",
-];
-
 export const COVER_PRESETS: { id: string; label: string; value: string }[] = [
   {
     id: "obsidian-violet",
@@ -318,44 +313,14 @@ export const COVER_PRESETS: { id: string; label: string; value: string }[] = [
   },
 ];
 
-export function isEmojiIcon(icon: string | undefined): boolean {
-  if (!icon) return false;
-  const trimmed = icon.trim();
-  if (!trimmed) return false;
-  // Seeded ASCII icon slugs (e.g. "sparkles", "file-text") should not render as raw text.
-  return !/^[a-z0-9_-]+$/i.test(trimmed);
-}
-
-/** Resolves an object's visual emoji (maps the seeded "sparkles" slug to 🌍, respects removal). */
-export function displayObjectEmoji(icon: string | undefined): string | null {
-  if (!icon) return null;
-  const trimmed = icon.trim();
-  if (!trimmed) return null;
-  if (trimmed === "sparkles") return "🌍";
-  if (isEmojiIcon(trimmed)) return trimmed;
-  return null;
-}
-
-export interface SpaceTemplateInfo {
-  key: string;
-  name: string;
-  tagline: string;
-  icon: string;
-  recommended_for: string;
-  default_space_name: string;
-  landing_type_key: string | null;
-  object_type_names: string[];
-  view_names: string[];
-  folders: string[];
-  sample_doc_titles: string[];
-  sample_board_title: string | null;
+export function spaceInitial(name: string | undefined): string {
+  const trimmed = (name ?? "").trim();
+  return trimmed ? trimmed.charAt(0).toUpperCase() : "S";
 }
 
 export interface CreateSpaceInput {
   name: string;
   icon?: string;
-  template_key?: string;
-  include_samples?: boolean;
 }
 
 export interface UpdateSpaceInput {
@@ -1009,7 +974,7 @@ const previewState: {
       {
         id: spaceId,
         name: "Personal Space",
-        icon: "sparkles",
+        icon: "",
         source_kind: "db",
         root_path: null,
         created_at: now,
@@ -1024,17 +989,8 @@ const previewState: {
         key: "page",
         name: "Page",
         icon: "file-text",
-        default_properties_json: "[]",
-        layout: "document",
-      },
-      {
-        id: "type-note",
-        space_id: spaceId,
-        key: "note",
-        name: "Note",
-        icon: "sticky-note",
         default_properties_json: JSON.stringify([tagsId]),
-        layout: "note",
+        layout: "document",
       },
       {
         id: "type-task",
@@ -1042,7 +998,7 @@ const previewState: {
         key: "task",
         name: "Task",
         icon: "check-square",
-        default_properties_json: JSON.stringify([statusId, priorityId, dueId]),
+        default_properties_json: JSON.stringify([statusId, priorityId, dueId, tagsId]),
         layout: "task",
       },
       {
@@ -1060,7 +1016,7 @@ const previewState: {
         key: "board",
         name: "Board",
         icon: "layout-dashboard",
-        default_properties_json: "[]",
+        default_properties_json: JSON.stringify([tagsId]),
         layout: "board",
       },
     ],
@@ -2007,128 +1963,6 @@ export async function deleteView(viewId: string): Promise<void> {
   previewState.views = previewState.views.filter((v) => v.id !== viewId);
 }
 
-export async function listSpaceTemplates(): Promise<SpaceTemplateInfo[]> {
-  if (isTauriRuntime()) {
-    return await invoke<SpaceTemplateInfo[]>("list_space_templates_cmd");
-  }
-  return [
-    {
-      key: "blank",
-      name: "Blank Space",
-      tagline: "Flexible starter with Page, Note, Task, Bookmark, and Board.",
-      icon: "✨",
-      recommended_for: "Custom workflows from scratch",
-      default_space_name: "New Space",
-      landing_type_key: null,
-      object_type_names: ["Page", "Note", "Task", "Bookmark", "Board"],
-      view_names: ["All (Table)", "Board (Kanban)"],
-      folders: [],
-      sample_doc_titles: ["Getting Started"],
-      sample_board_title: null,
-    },
-    {
-      key: "engineering",
-      name: "Engineering",
-      tagline: "ADRs, RFCs, runbooks, and system architecture boards.",
-      icon: "🛠️",
-      recommended_for: "Developers, engineers, and architects",
-      default_space_name: "Engineering",
-      landing_type_key: "adr",
-      object_type_names: ["Page", "ADR", "RFC", "Runbook", "Board"],
-      view_names: [
-        "ADR Register (table)",
-        "ADR Decision Board (kanban)",
-        "RFC Register (table)",
-        "Runbooks (table)",
-      ],
-      folders: ["adr", "rfc", "runbooks", "architecture"],
-      sample_doc_titles: [
-        "ADR-001 Local-First Storage with SQLite + FTS5",
-        "RFC-001 Linked Folder Sync with Self-Write Tracking",
-        "Runbook: Rebuild Search Index",
-        "Getting Started — Engineering",
-      ],
-      sample_board_title: "System Architecture",
-    },
-    {
-      key: "product_pm",
-      name: "Product / PM",
-      tagline: "Sprint boards, task tracking, meeting notes, and risk registers.",
-      icon: "🚀",
-      recommended_for: "Project managers and product leads",
-      default_space_name: "Product Delivery",
-      landing_type_key: "task",
-      object_type_names: ["Page", "Task", "Meeting Note", "Risk", "Board"],
-      view_names: [
-        "Sprint Board (kanban)",
-        "Master Tracker (table)",
-        "Risk Register (table)",
-        "Meeting Notes (table)",
-      ],
-      folders: ["tasks", "meetings", "risks", "reports", "roadmap"],
-      sample_doc_titles: [
-        "Plan Sprint 1 Scope",
-        "Draft Sprint 1 Delivery Checklist",
-        "Set Up Sprint 1 Tracking Board",
-        "Sprint 1 Kickoff Notes",
-        "Risk: Sprint 1 Scope Creep",
-        "Getting Started — Product & PM",
-      ],
-      sample_board_title: "Roadmap",
-    },
-    {
-      key: "hr_hiring",
-      name: "HR & Hiring",
-      tagline: "Private local candidate pipeline, interview notes, and onboarding plans.",
-      icon: "👥",
-      recommended_for: "HR, recruiters, and people ops",
-      default_space_name: "People & HR",
-      landing_type_key: "candidate",
-      object_type_names: ["Page", "Candidate", "Onboarding Plan", "Board"],
-      view_names: [
-        "Recruitment Pipeline (kanban)",
-        "Candidate Directory (table)",
-        "Candidate Cards (gallery)",
-        "Onboarding Tracker (table)",
-      ],
-      folders: ["candidates", "onboarding", "sop", "shortlists", "flows"],
-      sample_doc_titles: [
-        "Jordan Lee — Senior Backend Engineer",
-        "Maya Patel — Product Designer",
-        "Sam Rivera — Operations Coordinator",
-        "Day-1 to Day-30 Onboarding Plan",
-        "Getting Started — HR & Hiring",
-      ],
-      sample_board_title: "Hiring & Onboarding Flow",
-    },
-    {
-      key: "finance_ops",
-      name: "Finance & Ops",
-      tagline: "Vendor directory, budget requests, approval flows, and SOPs.",
-      icon: "💰",
-      recommended_for: "Finance, procurement, and operations",
-      default_space_name: "Finance Ops",
-      landing_type_key: "budget_request",
-      object_type_names: ["Page", "Vendor", "Budget Request", "Board"],
-      view_names: [
-        "Approval Queue (kanban)",
-        "Request Register (table)",
-        "Active Vendors (table)",
-      ],
-      folders: ["vendors", "requests", "sop", "reports", "flows"],
-      sample_doc_titles: [
-        "Vendor: CloudHost Infrastructure",
-        "Vendor: TeamDocs Workspace",
-        "Budget Request: Q1 Observability Tooling",
-        "Budget Request: Team Offsite Venue",
-        "SOP Reimbursement & Approval",
-        "Getting Started — Finance & Ops",
-      ],
-      sample_board_title: "Procurement Approval Flow",
-    },
-  ];
-}
-
 export async function createSpace(input: CreateSpaceInput): Promise<Space> {
   if (isTauriRuntime()) {
     return await invoke<Space>("create_space_cmd", { input });
@@ -2138,7 +1972,7 @@ export async function createSpace(input: CreateSpaceInput): Promise<Space> {
   const created: Space = {
     id: spaceId,
     name: input.name.trim(),
-    icon: input.icon?.trim() || "📁",
+    icon: input.icon?.trim() || "",
     source_kind: "db",
     root_path: null,
     created_at: now,
@@ -2161,10 +1995,10 @@ export async function createSpace(input: CreateSpaceInput): Promise<Space> {
 
   const taskId = makeId("type");
   previewState.snapshot.object_types.push(
-    { id: makeId("type"), space_id: spaceId, key: "page", name: "Page", icon: "file-text", default_properties_json: "[]", layout: "document" },
-    { id: makeId("type"), space_id: spaceId, key: "note", name: "Note", icon: "sticky-note", default_properties_json: JSON.stringify([tagsId]), layout: "note" },
-    { id: taskId, space_id: spaceId, key: "task", name: "Task", icon: "check-square", default_properties_json: JSON.stringify([statusId, priorityId, dueId]), layout: "task" },
-    { id: makeId("type"), space_id: spaceId, key: "bookmark", name: "Bookmark", icon: "bookmark", default_properties_json: JSON.stringify([urlId, tagsId]), layout: "card" }
+    { id: makeId("type"), space_id: spaceId, key: "page", name: "Page", icon: "file-text", default_properties_json: JSON.stringify([tagsId]), layout: "document" },
+    { id: taskId, space_id: spaceId, key: "task", name: "Task", icon: "check-square", default_properties_json: JSON.stringify([statusId, priorityId, dueId, tagsId]), layout: "task" },
+    { id: makeId("type"), space_id: spaceId, key: "bookmark", name: "Bookmark", icon: "bookmark", default_properties_json: JSON.stringify([urlId, tagsId]), layout: "card" },
+    { id: makeId("type"), space_id: spaceId, key: "board", name: "Board", icon: "layout-dashboard", default_properties_json: JSON.stringify([tagsId]), layout: "board" }
   );
 
   previewState.views.push(
@@ -2337,7 +2171,7 @@ export async function importMarkdownObject(
     space_id: input.space_id,
     type_id: input.type_id,
     title: input.title,
-    icon: "📄",
+    icon: "",
   });
   const body = input.markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
   const blockInputs: BlockInput[] = [];
@@ -2545,7 +2379,7 @@ export async function importSpaceFromFolder(
 
   const space = await createSpace({
     name: input.space_name,
-    icon: input.icon || "📁",
+    icon: input.icon || "",
   });
   const pageType = previewState.snapshot.object_types.find(
     (t) => t.space_id === space.id && t.key === "page"

@@ -1,8 +1,7 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import {
-    OBJECT_ICON_PRESETS,
-    isEmojiIcon,
+    spaceInitial,
     type CreateSpaceInput,
     type Space,
   } from "$lib/workspace";
@@ -40,8 +39,6 @@
 
   let showNewForm = $state(false);
   let newName = $state("");
-  let newIcon = $state("🚀");
-  let hasPickedIcon = $state(false);
   let isCreating = $state(false);
   let isOpeningLinked = $state(false);
   let isImportingFolder = $state(false);
@@ -56,8 +53,6 @@
 
   function resetForm() {
     newName = "";
-    newIcon = "🚀";
-    hasPickedIcon = false;
     showNewForm = false;
   }
 
@@ -70,10 +65,7 @@
     if (!onOpenLinkedFolder || isOpeningLinked) return;
     isOpeningLinked = true;
     try {
-      const ok = await onOpenLinkedFolder(
-        newName.trim() || undefined,
-        hasPickedIcon ? newIcon : undefined
-      );
+      const ok = await onOpenLinkedFolder(newName.trim() || undefined);
       if (ok) {
         resetForm();
         onClose();
@@ -92,11 +84,7 @@
     }
     isImportingFolder = true;
     try {
-      const ok = await onImportSpaceFolder(
-        files,
-        newName.trim() || undefined,
-        hasPickedIcon ? newIcon : undefined
-      );
+      const ok = await onImportSpaceFolder(files, newName.trim() || undefined);
       if (ok) {
         resetForm();
         onClose();
@@ -113,7 +101,7 @@
     if (!trimmed || isCreating || !onCreateSpace) return;
     isCreating = true;
     try {
-      const created = await onCreateSpace({ name: trimmed, icon: newIcon });
+      const created = await onCreateSpace({ name: trimmed });
       if (created) {
         resetForm();
         onClose();
@@ -139,17 +127,10 @@
             : space.name}
           onclick={() => handleSelect(space.id)}
         >
-          <span
-            class="space-avatar"
-            class:default-avatar={!isEmojiIcon(space.icon)}
-          >
-            {#if isEmojiIcon(space.icon)}
-              {space.icon}
-            {:else}
-              <Icon name="sparkles" size={13} color="#1a1206" strokeWidth={2} />
-            {/if}
+          <span class="space-avatar initial-avatar">
+            {spaceInitial(space.name)}
             {#if space.source_kind === "folder"}
-              <span class="live-dot" title="Live folder space"></span>
+              <span class="live-dot" title="Synced folder space"></span>
             {/if}
           </span>
           <span class="space-name">{space.name}</span>
@@ -244,21 +225,6 @@
         bind:value={newName}
         required
       />
-      <div class="emoji-row">
-        {#each OBJECT_ICON_PRESETS.slice(0, 8) as em}
-          <button
-            type="button"
-            class="emoji-pick"
-            class:selected={newIcon === em}
-            onclick={() => {
-              newIcon = em;
-              hasPickedIcon = true;
-            }}
-          >
-            {em}
-          </button>
-        {/each}
-      </div>
       <div class="form-actions">
         <button type="button" class="cancel-btn" onclick={resetForm}>
           Cancel

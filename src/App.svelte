@@ -19,7 +19,6 @@
   import { initSettings } from "$lib/settings.svelte";
   import {
     COVER_PRESETS,
-    OBJECT_ICON_PRESETS,
     archiveObject,
     checkForUpdate,
     checkObjectDiskStatus,
@@ -34,7 +33,6 @@
     deleteObject,
     deleteSpace,
     deleteView,
-    displayObjectEmoji,
     exportObjectMarkdown,
     getObjectBacklinks,
     getDbDataVersion,
@@ -307,11 +305,10 @@
       };
     }
     if (selectedObject) {
-      const emoji = displayObjectEmoji(selectedObject.icon);
       return {
         title: titleDraft || "Untitled",
-        emoji,
-        iconName: emoji ? null : iconNameForTypeKey(selectedType?.key),
+        emoji: null as string | null,
+        iconName: iconNameForTypeKey(selectedType?.key),
         iconColor: typeColorForKey(selectedType?.key),
       };
     }
@@ -365,14 +362,13 @@
       }
       const obj = objs.find((o) => o.id === tab.objectId);
       const type = obj ? types.find((t) => t.id === obj.type_id) ?? null : null;
-      const emoji = obj ? displayObjectEmoji(obj.icon) : null;
       const liveTitle =
         tab.objectId === selectedObjectId ? titleDraft || obj?.title || "Untitled" : obj?.title || "Untitled";
       return {
         id: tab.id,
         title: liveTitle,
-        emoji,
-        iconName: emoji ? null : iconNameForTypeKey(type?.key),
+        emoji: null,
+        iconName: iconNameForTypeKey(type?.key),
         iconColor: typeColorForKey(type?.key),
       };
     });
@@ -618,20 +614,11 @@
     }
   }
 
-  async function handleCreateSpace(
-    input: CreateSpaceInput,
-    landingTypeKey: string | null = null
-  ): Promise<Space | null> {
+  async function handleCreateSpace(input: CreateSpaceInput): Promise<Space | null> {
     errorBanner = null;
     try {
       const created = await createSpace(input);
       await handleSwitchSpace(created.id);
-      if (landingTypeKey && snapshot) {
-        const landingType = snapshot.object_types.find((t) => t.key === landingTypeKey);
-        if (landingType) {
-          await openCollection(landingType.id);
-        }
-      }
       return created;
     } catch (err) {
       showError(err);
@@ -1824,7 +1811,6 @@
         onImportMarkdown={handleImportMarkdown}
         onSelectObject={(oid) => selectObject(oid)}
         onCreateObject={(tid, fp) => handleCreateObject(tid, undefined, fp)}
-        onCreateType={handleCreateType}
         onCreateFolder={handleCreateFolder}
         onRenameFolder={handleRenameFolder}
         onDeleteFolder={handleDeleteFolder}
@@ -1997,7 +1983,6 @@
             savedViews={collectionViews}
             onOpenObject={(oid) => selectObject(oid)}
             onSelectType={(tid) => openCollection(tid)}
-            onCreateType={handleCreateType}
             onUpdateProperty={handleSavePropertyForObject}
             onCreateObject={handleCreateObject}
             onSaveView={handleSaveView}
@@ -2057,79 +2042,40 @@
 
         <section class="editor-canvas">
           {#if activeObjectDetail}
-            {@const heroEmoji = displayObjectEmoji(activeObjectDetail.object.icon)}
+            {@const docTypeColor = typeColorForKey(selectedType?.key)}
             {#key activeObjectDetail.object.id}
             <div class="doc-fade">
             <div class="doc-header">
               <div class="doc-meta-controls">
-                {#if heroEmoji}
-                  <button
-                    type="button"
-                    class="doc-emoji-btn"
-                    title="Change icon"
-                    onclick={() => {
-                      showIconPicker = !showIconPicker;
-                      showCoverPicker = false;
-                    }}
-                  >
-                    {heroEmoji}
-                  </button>
-                {/if}
+                <span
+                  class="doc-type-badge"
+                  title={selectedType?.name ?? "Page"}
+                  style={`background: ${docTypeColor}1a; color: ${docTypeColor}; border-color: ${docTypeColor}33;`}
+                >
+                  <Icon
+                    name={iconNameForTypeKey(selectedType?.key)}
+                    size={16}
+                    color={docTypeColor}
+                  />
+                  <span class="doc-type-label">{selectedType?.name ?? "Page"}</span>
+                </span>
 
                 <div
                   class="doc-quick-add"
-                  class:visible={showIconPicker || showCoverPicker}
+                  class:visible={showCoverPicker}
                 >
-                  {#if !heroEmoji}
-                    <button
-                      type="button"
-                      class="subtle-meta-btn"
-                      onclick={() => {
-                        showIconPicker = !showIconPicker;
-                        showCoverPicker = false;
-                      }}
-                    >
-                      Add icon
-                    </button>
-                  {/if}
                   {#if !activeObjectDetail.cover}
                     <button
                       type="button"
                       class="subtle-meta-btn"
                       onclick={() => {
                         showCoverPicker = !showCoverPicker;
-                        showIconPicker = false;
                       }}
                     >
                       Add cover
                     </button>
                   {/if}
                 </div>
-
-                {#if showIconPicker}
-                  <div class="picker-popover">
-                    <div class="picker-grid">
-                      {#each OBJECT_ICON_PRESETS as em}
-                        <button
-                          type="button"
-                          class="picker-emoji"
-                          onclick={() => handleUpdateIcon(em)}
-                        >
-                          {em}
-                        </button>
-                      {/each}
-                    </div>
-                    {#if heroEmoji}
-                      <button
-                        type="button"
-                        class="picker-clear-btn"
-                        onclick={() => handleUpdateIcon("")}
-                      >
-                        Remove icon
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
 
                 {#if showCoverPicker}
                   <div class="picker-popover">
@@ -2674,36 +2620,20 @@
     animation: menuPopIn var(--dur-fast) var(--ease-out);
   }
 
-  .picker-grid {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 4px;
-  }
-
-  .picker-emoji {
-    width: 34px;
-    height: 34px;
-    border-radius: 6px;
-    font-size: 18px;
+  .doc-type-badge {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
+    gap: 6px;
+    padding: 3px 9px 3px 7px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
   }
 
-  .picker-emoji:hover {
-    background: var(--bg-surface-hover);
-  }
-
-  .picker-clear-btn {
-    padding: 4px 8px;
-    border-radius: var(--radius-sm);
-    font-size: 11px;
-    color: var(--text-secondary);
-    border: 1px solid var(--border-subtle);
-  }
-
-  .picker-clear-btn:hover {
-    color: #fca5a5;
+  .doc-type-label {
+    letter-spacing: -0.005em;
   }
 
   .cover-swatches {

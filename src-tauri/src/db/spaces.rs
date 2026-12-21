@@ -169,7 +169,7 @@ pub fn create_space(conn: &mut Connection, input: CreateSpaceInput) -> Result<Sp
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or("📁")
+        .unwrap_or("")
         .to_string();
     let now = now_epoch_secs();
     let id = Uuid::new_v4().to_string();
@@ -180,13 +180,7 @@ pub fn create_space(conn: &mut Connection, input: CreateSpaceInput) -> Result<Sp
         params![id, name, icon, now, now],
     )?;
 
-    apply_space_template(
-        &tx,
-        &id,
-        input.template_key.as_deref(),
-        input.include_samples,
-        now,
-    )?;
+    seed_space_defaults(&tx, &id)?;
     tx.commit()?;
 
     Ok(Space {
