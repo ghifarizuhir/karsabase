@@ -5,7 +5,12 @@ All notable changes to **karsabase** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - Unreleased (MVP Launch Baseline)
+## [0.1.1] - 2026-12-21
+
+### Added
+- **Windows installer PATH integration**: the NSIS installer now adds the install directory (containing `karsabase-cli.exe`) to the user `PATH` and removes it on uninstall, so `karsabase-cli` works from any new terminal after installation without manual setup.
+
+## [0.1.0] - 2026-12-20 (MVP Launch Baseline)
 
 ### Added
 - **Local-first object-based workspace** built with Tauri v2, Svelte 5, and SQLite (WAL + FTS5).

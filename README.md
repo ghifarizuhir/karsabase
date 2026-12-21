@@ -17,12 +17,14 @@ Combine structured objects and views, Markdown documents, infinite freehand boar
 
 ## Download
 
-Pre-built binaries for `v0.1.0` are available on [GitHub Releases](https://github.com/ghifarizuhir/karsabase/releases/tag/v0.1.0):
+Pre-built binaries for `v0.1.1` are available on [GitHub Releases](https://github.com/ghifarizuhir/karsabase/releases/tag/v0.1.1):
 
-- **Windows installer (x64, NSIS):** [`karsabase_0.1.0_x64-setup.exe`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.0/karsabase_0.1.0_x64-setup.exe) (4.71 MiB)
-- **CLI helper:** [`karsabase-cli.exe`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.0/karsabase-cli.exe)
-- Verify downloads against the published [`SHA256SUMS.txt`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.0/SHA256SUMS.txt) (`SHA-256` checksums).
+- **Windows installer (x64, NSIS):** [`karsabase_0.1.1_x64-setup.exe`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.1/karsabase_0.1.1_x64-setup.exe) (4.71 MiB)
+- **CLI helper:** [`karsabase-cli.exe`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.1/karsabase-cli.exe) (3.32 MiB)
+- Verify downloads against the published [`SHA256SUMS.txt`](https://github.com/ghifarizuhir/karsabase/releases/download/v0.1.1/SHA256SUMS.txt) (`SHA-256` checksums).
 - _Note:_ Release binaries are not yet code-signed or configured with an auto-updater (see [`SECURITY.md`](SECURITY.md)).
+
+The Windows installer also installs `karsabase-cli.exe` next to `karsabase.exe` and adds that folder to the user `PATH` (removed again on uninstall). After installing, open a new terminal and run `karsabase-cli status`. The standalone `karsabase-cli.exe` download above is optional (same binary) for machines without the desktop app or manual placement on `PATH`.
 
 ## Development
 
