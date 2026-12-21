@@ -2,7 +2,6 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Icon from "./Icon.svelte";
-  import AiAppIcon from "./AiAppIcon.svelte";
   import {
     THEME_MODES,
     appSettings,
@@ -12,20 +11,16 @@
   import {
     approvePairing,
     clearAuditLog,
-    connectAgent,
     createApiKey,
     deleteApiKey,
-    disconnectAgent,
     exportAuditLog,
     getLocalApiStatus,
-    listAgentIntegrations,
     listApiKeys,
     listAuditLog,
     listenPairingRequested,
     rejectPairing,
     revokeApiKey,
     setLocalApiEnabled,
-    type AgentIntegrationStatus,
     type ApiKeyRecord,
     type AuditLogEntry,
     type LocalApiStatus,
@@ -37,7 +32,6 @@
     | "profile"
     | "space"
     | "appearance"
-    | "ai_apps"
     | "local_api"
     | "shortcuts";
 
@@ -170,15 +164,6 @@
   let portDraft = $state("31019");
   let pairingSelections = $state<Record<string, { allowAll: boolean; spaceIds: string[]; access: "read" | "read_write" }>>({});
   let unlistenPairing: (() => void) | null = null;
-  let agents = $state<AgentIntegrationStatus[]>([]);
-  let agentBusyId = $state<string | null>(null);
-  let agentNotice = $state<string | null>(null);
-  let agentSearch = $state("");
-  let activeAgentDialog = $state<AgentIntegrationStatus | null>(null);
-  let agentDialogAllowAll = $state(false);
-  let agentDialogSpaceIds = $state<string[]>([]);
-  let agentDialogAccess = $state<"read" | "read_write">("read_write");
-  let manualSetupAgent = $state<AgentIntegrationStatus | null>(null);
   let openKeyMenuId = $state<string | null>(null);
   let auditLog = $state<AuditLogEntry[]>([]);
   let auditLogLoading = $state(false);
@@ -188,22 +173,6 @@
   let auditResultFilter = $state("");
   let auditHasMore = $state(false);
   const AUDIT_PAGE_SIZE = 100;
-
-  let connectedAgents = $derived(agents.filter((a) => a.connected));
-  let localAgents = $derived(agents.filter((a) => !a.connected && a.installed));
-  let otherAgents = $derived.by(() => {
-    const q = agentSearch.trim().toLowerCase();
-    const list = agents.filter((a) => !a.connected && !a.installed);
-    if (!q) return list;
-    return list.filter((a) => a.name.toLowerCase().includes(q));
-  });
-
-  function findLatestKeyForAgent(agentName: string): ApiKeyRecord | null {
-    const match = apiKeys.find(
-      (k) => k.name.toLowerCase() === agentName.toLowerCase() && k.revoked_at === null
-    );
-    return match ?? null;
-  }
 
   function formatRelativeDate(epochSecs: number | null): string {
     if (!epochSecs) return "Never";
@@ -217,14 +186,6 @@
       return "Today";
     }
     return formatEpochDate(epochSecs);
-  }
-
-  function agentMonogram(name: string): string {
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return name.slice(0, 2).toUpperCase();
   }
 
   function ensurePairingSelection(id: string) {
@@ -245,14 +206,12 @@
     apiKeysLoading = true;
     apiKeyError = null;
     try {
-      const [keys, status, agentList] = await Promise.all([
+      const [keys, status] = await Promise.all([
         listApiKeys(),
         getLocalApiStatus(),
-        listAgentIntegrations(),
       ]);
       apiKeys = keys;
       localApiStatus = status;
-      agents = agentList;
       for (const p of status.pending_pairings) {
         ensurePairingSelection(p.id);
       }
@@ -306,82 +265,6 @@
     } finally {
       togglingLocalApi = false;
     }
-  }
-
-  function openAgentDialog(agent: AgentIntegrationStatus) {
-    apiKeyError = null;
-    agentNotice = null;
-    const existing = findLatestKeyForAgent(agent.name);
-    if (existing) {
-      agentDialogAllowAll = existing.allowed_space_ids.includes("*");
-      agentDialogSpaceIds = existing.allowed_space_ids.filter((id) => id !== "*");
-      agentDialogAccess = existing.access === "read_write" ? "read_write" : "read";
-    } else {
-      agentDialogAllowAll = spaces.length <= 1;
-      agentDialogSpaceIds = spaces.length === 1 ? [spaces[0].id] : [];
-      agentDialogAccess = "read_write";
-    }
-    activeAgentDialog = agent;
-  }
-
-  function toggleAgentDialogSpace(spaceId: string) {
-    if (agentDialogAllowAll) return;
-    agentDialogSpaceIds = agentDialogSpaceIds.includes(spaceId)
-      ? agentDialogSpaceIds.filter((id) => id !== spaceId)
-      : [...agentDialogSpaceIds, spaceId];
-  }
-
-  async function handleSaveAgentDialog() {
-    const agent = activeAgentDialog;
-    if (!agent) return;
-    const allowed = agentDialogAllowAll ? ["*"] : agentDialogSpaceIds;
-    if (allowed.length === 0) {
-      apiKeyError = "Select at least one space or allow all spaces.";
-      return;
-    }
-    agentBusyId = agent.id;
-    apiKeyError = null;
-    agentNotice = null;
-    try {
-      const res = await connectAgent({
-        agent_id: agent.id,
-        allowed_space_ids: allowed,
-        access: agentDialogAccess,
-        expires_in_days: null,
-      });
-      agents = agents.map((a) => (a.id === agent.id ? res.agent : a));
-      apiKeys = await listApiKeys().catch(() => [res.key, ...apiKeys]);
-      activeAgentDialog = null;
-      agentNotice = `${res.agent.name} is connected. Restart it to see your karsabase spaces.`;
-    } catch (err) {
-      apiKeyError = err instanceof Error ? err.message : String(err);
-    } finally {
-      agentBusyId = null;
-    }
-  }
-
-  async function handleDisconnectAgent(agent: AgentIntegrationStatus) {
-    agentBusyId = agent.id;
-    apiKeyError = null;
-    agentNotice = null;
-    try {
-      const updated = await disconnectAgent(agent.id);
-      agents = agents.map((a) => (a.id === agent.id ? updated : a));
-      apiKeys = await listApiKeys().catch(() => apiKeys);
-      if (activeAgentDialog?.id === agent.id) {
-        activeAgentDialog = null;
-      }
-      agentNotice = `Disconnected ${updated.name} and revoked its API key.`;
-    } catch (err) {
-      apiKeyError = err instanceof Error ? err.message : String(err);
-    } finally {
-      agentBusyId = null;
-    }
-  }
-
-  function openExternalUrl(url: string) {
-    if (!url) return;
-    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   async function handleApprovePairing(p: PendingPairingView) {
@@ -517,7 +400,7 @@
   }
 
   $effect(() => {
-    if ((activeTab === "ai_apps" || activeTab === "local_api") && !apiKeysLoadedOnce) {
+    if (activeTab === "local_api" && !apiKeysLoadedOnce) {
       void loadApiKeys();
       void listenPairingRequested((pairing) => {
         ensurePairingSelection(pairing.id);
@@ -626,51 +509,9 @@
     }
   }
 
-  function buildMcpSnippet(tokenPlaceholder = "<YOUR_KARSABASE_API_KEY>"): string {
-    return JSON.stringify(
-      {
-        mcpServers: {
-          karsabase: {
-            command: "karsabase-cli",
-            args: ["mcp"],
-            env: {
-              KARSABASE_API_KEY: tokenPlaceholder,
-            },
-          },
-        },
-      },
-      null,
-      2
-    );
-  }
-
-  function buildManualConfigSnippet(agent: AgentIntegrationStatus): string {
-    if (agent.id === "opencode") {
-      return JSON.stringify(
-        {
-          mcp: {
-            karsabase: {
-              type: "local",
-              command: [agent.cli_command, "mcp"],
-              environment: {
-                KARSABASE_API_KEY: "<YOUR_API_KEY>",
-              },
-            },
-          },
-        },
-        null,
-        2
-      );
-    }
-    if (agent.id === "codex") {
-      return `[mcp_servers.karsabase]\ncommand = "${agent.cli_command}"\nargs = ["mcp"]\n\n[mcp_servers.karsabase.env]\nKARSABASE_API_KEY = "<YOUR_API_KEY>"`;
-    }
-    return buildMcpSnippet();
-  }
-
   function buildAgentPrompt(): string {
     const addr = `http://${localApiStatus.address}`;
-    return `Connect to my local karsabase workspace at ${addr}.\n1. POST ${addr}/v1/pair/request with JSON {"app_name":"<Your Agent Name>"}.\n2. Ask me for the 6-digit pairing code shown in karsabase Settings -> Local API.\n3. POST ${addr}/v1/pair/exchange with {"request_id":"<id>","code":"<code>"} to receive your access key.\n4. GET ${addr}/v1 (no auth) for the endpoint index, docs, error codes, and examples. Use Authorization: Bearer <key> against /v1/spaces, /v1/objects, /v1/boards. Call from a non-browser client and do not send an Origin header (rejected with 403).`;
+    return `Connect to karsabase Local API at ${addr} (non-browser, no Origin header).\n1. POST ${addr}/v1/pair/request {"app_name":"<Your Agent Name>"}\n2. Ask me for the 6-digit code in Settings -> Local API.\n3. POST ${addr}/v1/pair/exchange {"request_id":"<id>","code":"<code>"}\n4. GET ${addr}/v1?format=compact for the compact endpoint guide. Use Authorization: Bearer <key>. For Markdown reads/writes use ?format=markdown or Content-Type: text/markdown; for small edits use PATCH edits or append_markdown.`;
   }
 
   function formatEpochDate(epochSecs: number | null): string {
@@ -864,18 +705,6 @@
 
         <div class="nav-group">
           <div class="nav-group-label">Connections</div>
-          <button
-            type="button"
-            class="nav-item"
-            class:active={activeTab === "ai_apps"}
-            onclick={() => {
-              activeTab = "ai_apps";
-              openKeyMenuId = null;
-            }}
-          >
-            <Icon name="sparkles" size={16} />
-            <span>AI apps &amp; MCP</span>
-          </button>
           <button
             type="button"
             class="nav-item"
@@ -1090,326 +919,12 @@
               <button
                 type="button"
                 class="pill-btn"
-                onclick={() => (activeTab = "ai_apps")}
-              >
-                AI apps &amp; MCP
-              </button>
-              <button
-                type="button"
-                class="pill-btn"
                 onclick={() => (activeTab = "local_api")}
               >
                 Local API
               </button>
             </div>
           </section>
-        {:else if activeTab === "ai_apps"}
-          <div class="page-heading">
-            <h2>AI apps &amp; MCP</h2>
-            <p class="page-desc">
-              Use your spaces in the AI app you choose. karsabase stays on this computer; you decide which spaces each app can use.
-            </p>
-          </div>
-
-          {#if apiKeyError}
-            <div class="api-error">{apiKeyError}</div>
-          {/if}
-
-          {#if agentNotice}
-            <div class="agent-notice">{agentNotice}</div>
-          {/if}
-
-          {#if apiKeysLoading && agents.length === 0}
-            <div class="keys-empty">Checking apps on this computer...</div>
-          {:else}
-            {#if connectedAgents.length > 0}
-              <section class="section agent-group">
-                <div class="section-head">
-                  <h3>Connected</h3>
-                </div>
-                <div class="agent-card-list">
-                  {#each connectedAgents as ag (ag.id)}
-                    {@const latestKey = findLatestKeyForAgent(ag.name)}
-                    <div class="agent-row-card">
-                      <div class="agent-row-left">
-                        <span class="agent-avatar" aria-hidden="true">
-                          <AiAppIcon appId={ag.id} size={20} />
-                        </span>
-                        <div class="agent-row-copy">
-                          <div class="agent-row-name">{ag.name}</div>
-                          <div class="agent-row-status">
-                            <span class="api-dot on"></span>
-                            <span>
-                              Connected{#if latestKey?.last_used_at} · Last used {formatRelativeDate(latestKey.last_used_at)}{/if}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        class="secondary-btn"
-                        disabled={agentBusyId === ag.id}
-                        onclick={() => openAgentDialog(ag)}
-                      >
-                        Manage
-                      </button>
-                    </div>
-                  {/each}
-                </div>
-              </section>
-            {/if}
-
-            {#if localAgents.length > 0}
-              <section class="section agent-group">
-                <div class="section-head">
-                  <h3>On this computer</h3>
-                </div>
-                <div class="agent-card-list">
-                  {#each localAgents as ag (ag.id)}
-                    <div class="agent-row-card">
-                      <div class="agent-row-left">
-                        <span class="agent-avatar" aria-hidden="true">
-                          <AiAppIcon appId={ag.id} size={20} />
-                        </span>
-                        <div class="agent-row-copy">
-                          <div class="agent-row-name">{ag.name}</div>
-                        </div>
-                      </div>
-                      {#if ag.supports_auto_connect}
-                        <button
-                          type="button"
-                          class="primary-btn"
-                          disabled={agentBusyId === ag.id}
-                          onclick={() => openAgentDialog(ag)}
-                        >
-                          Connect
-                        </button>
-                      {:else}
-                        <button
-                          type="button"
-                          class="secondary-btn"
-                          onclick={() => (manualSetupAgent = ag)}
-                        >
-                          Set up manually
-                        </button>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
-              </section>
-            {/if}
-
-            <section class="section agent-group">
-              <div class="section-head">
-                <h3>Other apps</h3>
-              </div>
-              <div class="agent-search-wrap">
-                <Icon name="search" size={14} />
-                <input
-                  type="text"
-                  class="agent-search-input"
-                  placeholder="Search apps"
-                  bind:value={agentSearch}
-                />
-              </div>
-              {#if otherAgents.length === 0}
-                <div class="keys-empty">No matching apps found.</div>
-              {:else}
-                <div class="other-apps-list">
-                  {#each otherAgents as ag (ag.id)}
-                    <div class="other-app-row">
-                      <div class="agent-row-left">
-                        <span class="agent-avatar muted" aria-hidden="true">
-                          <AiAppIcon appId={ag.id} size={20} />
-                        </span>
-                        <div class="agent-row-copy">
-                          <div class="agent-row-name">{ag.name}</div>
-                          <div class="agent-row-sub">Not on this computer</div>
-                        </div>
-                      </div>
-                      <div class="other-app-actions">
-                        <button
-                          type="button"
-                          class="ghost-btn"
-                          onclick={() => openExternalUrl(ag.download_url)}
-                        >
-                          Get app
-                        </button>
-                        <button
-                          type="button"
-                          class="secondary-btn"
-                          onclick={() => (manualSetupAgent = ag)}
-                        >
-                          Set up manually
-                        </button>
-                      </div>
-                    </div>
-                  {/each}
-                </div>
-              {/if}
-            </section>
-          {/if}
-
-          {#if activeAgentDialog}
-            {@const dlg = activeAgentDialog}
-            <div class="agent-modal-backdrop" role="presentation" onclick={() => (activeAgentDialog = null)}>
-              <!-- svelte-ignore a11y_click_events_have_key_events -->
-              <div
-                class="agent-modal"
-                role="dialog"
-                aria-modal="true"
-                aria-label={dlg.connected ? `Manage ${dlg.name}` : `Connect ${dlg.name}`}
-                tabindex="-1"
-                onclick={(e) => e.stopPropagation()}
-              >
-                <div class="agent-modal-head">
-                  <h3>{dlg.connected ? `Manage ${dlg.name}` : `Connect ${dlg.name}`}</h3>
-                  <button
-                    type="button"
-                    class="icon-close-btn"
-                    aria-label="Close"
-                    onclick={() => (activeAgentDialog = null)}
-                  >
-                    <Icon name="x" size={16} />
-                  </button>
-                </div>
-                <p class="agent-modal-desc">
-                  Choose which spaces {dlg.name} can access.
-                </p>
-
-                <div class="field-group">
-                  <div class="field-label-text">Spaces</div>
-                  <div class="space-check-list">
-                    {#each spaces as sp (sp.id)}
-                      <label class="space-check-item" class:disabled={agentDialogAllowAll}>
-                        <input
-                          type="checkbox"
-                          disabled={agentDialogAllowAll}
-                          checked={agentDialogAllowAll || agentDialogSpaceIds.includes(sp.id)}
-                          onchange={() => toggleAgentDialogSpace(sp.id)}
-                        />
-                        <span>{sp.name}</span>
-                      </label>
-                    {/each}
-                    <label class="space-check-item allow-all">
-                      <input type="checkbox" bind:checked={agentDialogAllowAll} />
-                      <span>All spaces (including future spaces)</span>
-                    </label>
-                  </div>
-                </div>
-
-                <label class="field-label" style="margin-top: 12px;">
-                  <span>Access</span>
-                  <select class="select-input" bind:value={agentDialogAccess}>
-                    <option value="read_write">Read and write</option>
-                    <option value="read">Read only</option>
-                  </select>
-                </label>
-                <p class="agent-modal-desc" style="margin-top: 6px; margin-bottom: 0; font-size: 12px;">
-                  {agentDialogAccess === "read_write"
-                    ? "Can view, search, create, and edit notes in allowed spaces."
-                    : "Can view and search notes without making changes."}
-                </p>
-
-                <div class="agent-modal-footer">
-                  {#if dlg.connected}
-                    <button
-                      type="button"
-                      class="ghost-btn danger"
-                      disabled={agentBusyId === dlg.id}
-                      onclick={() => void handleDisconnectAgent(dlg)}
-                    >
-                      Disconnect
-                    </button>
-                  {:else}
-                    <span></span>
-                  {/if}
-                  <div class="agent-modal-footer-right">
-                    <button
-                      type="button"
-                      class="ghost-btn"
-                      onclick={() => (activeAgentDialog = null)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      class="primary-btn"
-                      disabled={agentBusyId === dlg.id}
-                      onclick={() => void handleSaveAgentDialog()}
-                    >
-                      {agentBusyId === dlg.id
-                        ? "Saving..."
-                        : dlg.connected
-                          ? "Save changes"
-                          : "Connect"}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          {/if}
-
-          {#if manualSetupAgent}
-            {@const ag = manualSetupAgent}
-            <div class="agent-modal-backdrop" role="presentation" onclick={() => (manualSetupAgent = null)}>
-              <!-- svelte-ignore a11y_click_events_have_key_events -->
-              <div
-                class="agent-modal"
-                role="dialog"
-                aria-modal="true"
-                aria-label={`Set up ${ag.name} manually`}
-                tabindex="-1"
-                onclick={(e) => e.stopPropagation()}
-              >
-                <div class="agent-modal-head">
-                  <h3>Set up {ag.name} manually</h3>
-                  <button
-                    type="button"
-                    class="icon-close-btn"
-                    aria-label="Close"
-                    onclick={() => (manualSetupAgent = null)}
-                  >
-                    <Icon name="x" size={16} />
-                  </button>
-                </div>
-                <p class="agent-modal-desc">
-                  1. Create a key in <strong>Local API</strong>.<br />
-                  2. Paste this config into {ag.name}.<br />
-                  3. Replace <code>&lt;YOUR_API_KEY&gt;</code> with your key.
-                </p>
-                <pre class="manual-snippet">{buildManualConfigSnippet(ag)}</pre>
-                <div class="agent-modal-footer">
-                  <button
-                    type="button"
-                    class="ghost-btn"
-                    onclick={() => {
-                      manualSetupAgent = null;
-                      activeTab = "local_api";
-                    }}
-                  >
-                    Open Local API
-                  </button>
-                  <div class="agent-modal-footer-right">
-                    <button
-                      type="button"
-                      class="secondary-btn"
-                      onclick={() => void copyText(buildManualConfigSnippet(ag), "manual")}
-                    >
-                      {copiedHint === "manual" ? "Copied" : "Copy"}
-                    </button>
-                    <button
-                      type="button"
-                      class="primary-btn"
-                      onclick={() => (manualSetupAgent = null)}
-                    >
-                      Done
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          {/if}
         {:else if activeTab === "local_api"}
           <div class="page-heading page-heading-row">
             <div>
@@ -3980,229 +3495,6 @@
   .appearance-desc {
     font-size: 13px;
     color: var(--text-secondary);
-  }
-
-  /* AI apps & MCP */
-  .agent-group {
-    margin-top: 22px;
-  }
-
-  .agent-card-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .agent-row-card {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    padding: 12px 14px;
-    border-radius: 10px;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-card);
-  }
-
-  .agent-row-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-  }
-
-  .agent-avatar {
-    width: 34px;
-    height: 34px;
-    border-radius: 9px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    background: rgba(var(--ink-rgb), 0.06);
-    color: var(--text-primary);
-    border: 1px solid var(--border-subtle);
-  }
-
-  .agent-avatar.muted {
-    background: transparent;
-    border-color: transparent;
-    color: var(--text-secondary);
-  }
-
-  .agent-row-copy {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .agent-row-name {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .agent-row-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--text-secondary);
-  }
-
-  .agent-row-sub {
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .agent-search-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 12px;
-    height: 36px;
-    border-radius: 9px;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-card);
-    color: var(--text-muted);
-    margin-bottom: 10px;
-  }
-
-  .agent-search-wrap:focus-within {
-    border-color: var(--border-strong);
-  }
-
-  .agent-search-input {
-    flex: 1;
-    min-width: 0;
-    background: transparent;
-    border: 0;
-    outline: none;
-    font-size: 13px;
-    color: var(--text-primary);
-  }
-
-  .agent-search-input::placeholder {
-    color: var(--text-muted);
-  }
-
-  .other-apps-list {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .other-app-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px 4px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-
-  .other-app-row:last-child {
-    border-bottom: 0;
-  }
-
-  .other-app-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-
-  /* Agent modals */
-  .agent-modal-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 120;
-    background: rgba(0, 0, 0, 0.56);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-  }
-
-  .agent-modal {
-    width: 100%;
-    max-width: 460px;
-    border-radius: 14px;
-    border: 1px solid var(--border-strong);
-    background: var(--bg-frame);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-    padding: 18px 20px;
-  }
-
-  .agent-modal-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .agent-modal-head h3 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text-primary);
-  }
-
-  .icon-close-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
-    color: var(--text-secondary);
-  }
-
-  .icon-close-btn:hover {
-    background: var(--bg-surface-hover);
-    color: var(--text-primary);
-  }
-
-  .agent-modal-desc {
-    margin: 6px 0 14px;
-    font-size: 12.5px;
-    line-height: 1.5;
-    color: var(--text-secondary);
-  }
-
-  .agent-modal-desc code {
-    font-size: 11.5px;
-    padding: 1px 5px;
-    border-radius: 5px;
-    background: rgba(var(--ink-rgb), 0.08);
-  }
-
-  .manual-snippet {
-    margin: 0;
-    padding: 12px;
-    border-radius: 9px;
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-card);
-    color: var(--text-primary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11.5px;
-    line-height: 1.5;
-    overflow-x: auto;
-    max-height: 240px;
-  }
-
-  .agent-modal-footer {
-    margin-top: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .agent-modal-footer-right {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
   }
 
   /* Local API port edit & keys table */

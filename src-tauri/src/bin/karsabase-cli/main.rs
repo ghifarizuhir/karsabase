@@ -3,7 +3,7 @@ mod commands;
 mod context;
 
 use args::{default_app_data_dir, parse_global_opts, print_usage};
-use commands::{cmd_board, cmd_doc, cmd_key, cmd_mcp, cmd_space, cmd_status};
+use commands::{cmd_board, cmd_doc, cmd_key, cmd_space, cmd_status};
 use context::resolve_access;
 use karsabase_lib::db::{open_and_init, resolve_db_path};
 
@@ -55,7 +55,6 @@ fn run() -> Result<(), String> {
             opts.json,
         ),
         "key" => cmd_key(&conn, sub, rest, &access, opts.space.as_deref(), opts.json),
-        "mcp" => cmd_mcp(&mut conn, &access),
         _ => Err(format!("unknown command: {} {}", cmd, sub)),
     }
 }

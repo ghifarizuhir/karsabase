@@ -743,13 +743,47 @@ fn apply_prepared_properties(
     Ok(())
 }
 
-/// Serializes an `ObjectSummary` enriched with `type_key`, `type_name`, `layout`, and
+/// Resolves the absolute disk path for an object in a linked folder space.
+pub fn resolve_object_file_path(
+    conn: &Connection,
+    space_id: &str,
+    file_rel_path: Option<&str>,
+) -> Option<String> {
+    let rel = file_rel_path?.trim();
+    if rel.is_empty() {
+        return None;
+    }
+    let root: Option<String> = conn
+        .query_row(
+            "SELECT root_path FROM spaces WHERE id = ?1",
+            [space_id],
+            |row| row.get(0),
+        )
+        .ok()
+        .flatten();
+    let root = root?;
+    if root.trim().is_empty() {
+        return None;
+    }
+    let mut path = std::path::PathBuf::from(root);
+    for part in rel.split(['/', '\\']) {
+        if !part.is_empty() {
+            path.push(part);
+        }
+    }
+    Some(path.to_string_lossy().to_string())
+}
+
+/// Serializes an `ObjectSummary` enriched with `type_key`, `type_name`, `layout`, `file_path`, and
 /// human-readable `properties` map (`key -> parsed value`).
 pub fn object_summary_payload(conn: &Connection, summary: &ObjectSummary) -> OpResult<Value> {
     let mut val =
         serde_json::to_value(summary).map_err(|e| AgentOpError::internal(e.to_string()))?;
     if let Value::Object(ref mut map) = val {
         map.insert("object_id".to_string(), json!(summary.id));
+        let file_path =
+            resolve_object_file_path(conn, &summary.space_id, summary.file_rel_path.as_deref());
+        map.insert("file_path".to_string(), json!(file_path));
         if let Ok(meta) = lookup_object_meta(conn, &summary.id) {
             map.insert("type_key".to_string(), json!(meta.type_key));
             map.insert("type_name".to_string(), json!(meta.type_name));
@@ -988,10 +1022,38 @@ pub fn search_space_objects_page(
     }))
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DocumentPayloadOptions {
+    pub full: bool,
+    pub include_blocks: bool,
+    pub include_property_values: bool,
+    pub include_backlinks: bool,
+}
+
+impl DocumentPayloadOptions {
+    pub fn full() -> Self {
+        Self {
+            full: true,
+            include_blocks: true,
+            include_property_values: true,
+            include_backlinks: true,
+        }
+    }
+}
+
 pub fn get_document_payload(
     conn: &Connection,
     access: Option<&AccessContext>,
     object_id: &str,
+) -> OpResult<Value> {
+    get_document_payload_with_options(conn, access, object_id, DocumentPayloadOptions::full())
+}
+
+pub fn get_document_payload_with_options(
+    conn: &Connection,
+    access: Option<&AccessContext>,
+    object_id: &str,
+    opts: DocumentPayloadOptions,
 ) -> OpResult<Value> {
     let meta = lookup_object_meta(conn, object_id)?;
     require_read(access, &meta.space_id)?;
@@ -999,37 +1061,69 @@ pub fn get_document_payload(
         get_object_detail(conn, &meta.id).map_err(|e| AgentOpError::internal(e.to_string()))?;
     let markdown = export_object_markdown(conn, &meta.id)
         .map_err(|e| AgentOpError::internal(e.to_string()))?;
-    let (frontmatter_raw, body_after) = split_frontmatter_verbatim(&markdown);
-    let body_markdown = body_after
-        .strip_prefix("\r\n")
-        .or_else(|| body_after.strip_prefix('\n'))
-        .unwrap_or(&body_after)
-        .to_string();
-    let backlinks =
-        get_object_backlinks(conn, &meta.id).map_err(|e| AgentOpError::internal(e.to_string()))?;
     let prop_defs = load_space_property_defs(conn, &meta.space_id)?;
     let properties = build_properties_map(&prop_defs, &detail.property_values);
+    let file_path =
+        resolve_object_file_path(conn, &meta.space_id, detail.object.file_rel_path.as_deref());
     let mut object_val =
         serde_json::to_value(&detail.object).map_err(|e| AgentOpError::internal(e.to_string()))?;
     if let Value::Object(ref mut map) = object_val {
         map.insert("type_key".to_string(), json!(meta.type_key));
         map.insert("type_name".to_string(), json!(meta.type_name));
         map.insert("layout".to_string(), json!(meta.layout));
+        map.insert("file_path".to_string(), json!(file_path));
     }
-    let has_frontmatter = detail.has_frontmatter || !frontmatter_raw.is_empty();
-    Ok(json!({
+
+    let mut payload = json!({
         "object": object_val,
         "markdown": markdown,
-        "body_markdown": body_markdown,
-        "frontmatter_raw": frontmatter_raw,
-        "has_frontmatter": has_frontmatter,
-        "blocks": detail.blocks,
         "properties": Value::Object(properties),
-        "property_values": detail.property_values,
-        "backlinks": backlinks,
         "file_hash": detail.file_hash,
-        "file_mtime_ms": detail.file_mtime_ms,
-    }))
+    });
+
+    if let Value::Object(ref mut map) = payload {
+        if opts.full {
+            let (frontmatter_raw, body_after) = split_frontmatter_verbatim(&markdown);
+            let body_markdown = body_after
+                .strip_prefix("\r\n")
+                .or_else(|| body_after.strip_prefix('\n'))
+                .unwrap_or(&body_after)
+                .to_string();
+            let has_frontmatter = detail.has_frontmatter || !frontmatter_raw.is_empty();
+            map.insert("body_markdown".to_string(), json!(body_markdown));
+            map.insert("frontmatter_raw".to_string(), json!(frontmatter_raw));
+            map.insert("has_frontmatter".to_string(), json!(has_frontmatter));
+            map.insert("file_mtime_ms".to_string(), json!(detail.file_mtime_ms));
+        }
+        if opts.full || opts.include_blocks {
+            map.insert("blocks".to_string(), json!(detail.blocks));
+        }
+        if opts.full || opts.include_property_values {
+            map.insert("property_values".to_string(), json!(detail.property_values));
+        }
+        if opts.full || opts.include_backlinks {
+            let backlinks = get_object_backlinks(conn, &meta.id)
+                .map_err(|e| AgentOpError::internal(e.to_string()))?;
+            map.insert("backlinks".to_string(), json!(backlinks));
+        }
+    }
+    Ok(payload)
+}
+
+pub fn get_document_raw_markdown(
+    conn: &Connection,
+    access: Option<&AccessContext>,
+    object_id: &str,
+) -> OpResult<(ObjectLookup, String, Option<String>, Option<String>)> {
+    let meta = lookup_object_meta(conn, object_id)?;
+    require_read(access, &meta.space_id)?;
+    let detail =
+        get_object_detail(conn, &meta.id).map_err(|e| AgentOpError::internal(e.to_string()))?;
+    let markdown = export_object_markdown(conn, &meta.id)
+        .map_err(|e| AgentOpError::internal(e.to_string()))?;
+    let file_path =
+        resolve_object_file_path(conn, &meta.space_id, detail.object.file_rel_path.as_deref());
+    Ok((meta, markdown, detail.file_hash, file_path))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1179,16 +1273,63 @@ fn create_board_op_inner(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TextEdit {
+    pub old_text: String,
+    pub new_text: String,
+    #[serde(default)]
+    pub replace_all: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateDocParams {
     pub object_id: String,
     pub title: Option<String>,
     pub markdown: Option<String>,
+    #[serde(default)]
+    pub edits: Option<Vec<TextEdit>>,
+    #[serde(default)]
+    pub append_markdown: Option<String>,
     pub folder_path: Option<String>,
     pub expected_hash: Option<String>,
     #[serde(default)]
     pub type_key: Option<String>,
     #[serde(default)]
     pub properties: Option<Map<String, Value>>,
+}
+
+fn apply_text_edits(markdown: &str, edits: &[TextEdit]) -> OpResult<String> {
+    let mut content = markdown.to_string();
+    for (idx, edit) in edits.iter().enumerate() {
+        if edit.old_text.is_empty() {
+            return Err(AgentOpError::bad_request(
+                "invalid_edit",
+                format!("edit[{}].old_text must not be empty", idx),
+            ));
+        }
+        let matches = content.matches(&edit.old_text).count();
+        if matches == 0 {
+            return Err(AgentOpError::conflict(
+                "edit_not_found",
+                format!("edit[{}].old_text was not found in document", idx),
+            )
+            .with_hint("read the current document and ensure old_text matches verbatim"));
+        }
+        if matches > 1 && !edit.replace_all {
+            return Err(AgentOpError::conflict(
+                "edit_ambiguous",
+                format!(
+                    "edit[{}].old_text matched {} times; provide more context or set replace_all: true",
+                    idx, matches
+                ),
+            ));
+        }
+        if edit.replace_all {
+            content = content.replace(&edit.old_text, &edit.new_text);
+        } else {
+            content = content.replacen(&edit.old_text, &edit.new_text, 1);
+        }
+    }
+    Ok(content)
 }
 
 pub fn update_document_op(
@@ -1261,6 +1402,43 @@ fn update_document_op_inner(
         None => Vec::new(),
     };
 
+    // Reject combining full markdown replacement with partial edits/append.
+    let has_partial = params.edits.as_ref().is_some_and(|e| !e.is_empty())
+        || params.append_markdown.is_some();
+    if params.markdown.is_some() && has_partial {
+        return Err(AgentOpError::bad_request(
+            "conflicting_edit_fields",
+            "cannot combine 'markdown' with 'edits' or 'append_markdown'",
+        )
+        .with_hint("send either 'markdown' (full replace), 'edits' (targeted patch), or 'append_markdown'"));
+    }
+
+    // Resolve target markdown BEFORE mutating metadata so patch errors remain all-or-nothing.
+    let next_markdown: Option<String> = if let Some(md) = params.markdown.clone() {
+        Some(md)
+    } else if has_partial {
+        let current_md = export_object_markdown(conn, &object_id)
+            .map_err(|e| AgentOpError::internal(e.to_string()))?;
+        let (_, body_after) = split_frontmatter_verbatim(&current_md);
+        let mut working = body_after
+            .strip_prefix("\r\n")
+            .or_else(|| body_after.strip_prefix('\n'))
+            .unwrap_or(&body_after)
+            .to_string();
+        if let Some(ref edits) = params.edits {
+            working = apply_text_edits(&working, edits)?;
+        }
+        if let Some(ref append) = params.append_markdown {
+            if !working.is_empty() && !working.ends_with('\n') && !append.starts_with('\n') {
+                working.push('\n');
+            }
+            working.push_str(append);
+        }
+        Some(working)
+    } else {
+        None
+    };
+
     if params.title.is_some() || params.folder_path.is_some() || next_type_id.is_some() {
         update_object(
             conn,
@@ -1277,7 +1455,7 @@ fn update_document_op_inner(
 
     apply_prepared_properties(conn, &object_id, &prepared_props)?;
 
-    if let Some(md) = params.markdown.as_deref() {
+    if let Some(md) = next_markdown.as_deref() {
         let use_force = params.expected_hash.is_none();
         save_object_blocks(
             conn,

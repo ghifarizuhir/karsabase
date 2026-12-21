@@ -1,18 +1,11 @@
-pub mod agent_connect;
 pub mod agent_ops;
 pub mod auth;
 pub mod board_ops;
 pub mod db;
 pub mod local_api;
-pub mod mcp;
 pub mod update_check;
 pub mod vault;
 pub mod watcher;
-
-use agent_connect::{
-    connect_agent, disconnect_agent, list_agent_integrations, AgentIntegrationStatus,
-    ConnectAgentInput, ConnectAgentResult,
-};
 
 use auth::{
     create_api_key, delete_api_key, list_api_keys, revoke_api_key, ApiKeyRecord, CreateApiKeyInput,
@@ -838,75 +831,6 @@ fn clear_audit_log_cmd(state: tauri::State<'_, DbState>) -> Result<(), String> {
         .map_err(|err| err.to_string())
 }
 
-#[tauri::command]
-fn list_agent_integrations_cmd() -> Result<Vec<AgentIntegrationStatus>, String> {
-    Ok(list_agent_integrations())
-}
-
-#[tauri::command]
-fn connect_agent_cmd(
-    state: tauri::State<'_, DbState>,
-    local_api: tauri::State<'_, LocalApiState>,
-    input: ConnectAgentInput,
-) -> Result<ConnectAgentResult, String> {
-    let conn = lock_conn(&state)?;
-    let db_path = local_api.get_db_path();
-    let agent_id = input.agent_id.clone();
-    let result = connect_agent(&conn, db_path.as_deref(), input);
-    match &result {
-        Ok(connected) => record_local_audit(
-            &conn,
-            "agent.connect",
-            "ok",
-            Some(&connected.agent.id),
-            Some(&connected.agent.name),
-            serde_json::json!({
-                "agent_id": connected.agent.id,
-                "key_id": connected.key.id,
-                "access": connected.key.access,
-                "allowed_space_ids": connected.key.allowed_space_ids,
-            }),
-        ),
-        Err(err) => record_local_audit(
-            &conn,
-            "agent.connect",
-            "error",
-            Some(&agent_id),
-            None,
-            serde_json::json!({ "reason": err }),
-        ),
-    }
-    result
-}
-
-#[tauri::command]
-fn disconnect_agent_cmd(
-    state: tauri::State<'_, DbState>,
-    agent_id: String,
-) -> Result<AgentIntegrationStatus, String> {
-    let conn = lock_conn(&state)?;
-    let result = disconnect_agent(&conn, &agent_id);
-    match &result {
-        Ok(status) => record_local_audit(
-            &conn,
-            "agent.disconnect",
-            "ok",
-            Some(&status.id),
-            Some(&status.name),
-            serde_json::json!({}),
-        ),
-        Err(err) => record_local_audit(
-            &conn,
-            "agent.disconnect",
-            "error",
-            Some(&agent_id),
-            None,
-            serde_json::json!({ "reason": err }),
-        ),
-    }
-    result
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1003,9 +927,6 @@ pub fn run() {
             list_pending_pairings_cmd,
             approve_pairing_cmd,
             reject_pairing_cmd,
-            list_agent_integrations_cmd,
-            connect_agent_cmd,
-            disconnect_agent_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running karsabase");

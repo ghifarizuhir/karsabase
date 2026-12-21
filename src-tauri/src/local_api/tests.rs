@@ -660,6 +660,8 @@ fn agent_ops_schema_typed_create_and_property_validation() {
             object_id: created.id.clone(),
             title: None,
             markdown: None,
+            edits: None,
+            append_markdown: None,
             folder_path: None,
             expected_hash: None,
             type_key: None,
@@ -734,6 +736,144 @@ fn agent_ops_schema_typed_create_and_property_validation() {
     .unwrap_err();
     assert_eq!(sibling_err.code(), "invalid_property_value");
     assert!(sibling_err.hint().unwrap_or("").contains("status_2"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn token_efficient_doc_payload_and_edits() {
+    use crate::agent_ops::{
+        get_document_payload_with_options, get_document_raw_markdown, DocumentPayloadOptions,
+        TextEdit,
+    };
+
+    let dir = std::env::temp_dir().join(format!("karsabase_token_opt_test_{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).expect("create dir");
+    let mut conn = open_and_init(&dir.join("test.db")).expect("open_and_init");
+    let spaces = list_accessible_spaces(&conn, None).expect("list spaces");
+    let space_id = spaces[0].id.clone();
+
+    let created = create_document_op(
+        &mut conn,
+        None,
+        CreateDocParams {
+            space_id: space_id.clone(),
+            title: "Harness Note".to_string(),
+            folder_path: None,
+            markdown: Some("Hello world\n\nSection A".to_string()),
+            type_key: None,
+            properties: None,
+        },
+    )
+    .expect("create doc");
+
+    // Compact payload omits heavy/duplicate fields by default.
+    let compact = get_document_payload_with_options(
+        &conn,
+        None,
+        &created.id,
+        DocumentPayloadOptions::default(),
+    )
+    .expect("compact payload");
+    assert!(compact.get("object").is_some());
+    assert!(compact.get("markdown").is_some());
+    assert!(compact.get("properties").is_some());
+    assert!(compact.get("file_hash").is_some());
+    assert!(compact.get("blocks").is_none());
+    assert!(compact.get("body_markdown").is_none());
+    assert!(compact.get("frontmatter_raw").is_none());
+    assert!(compact.get("property_values").is_none());
+    assert!(compact.get("backlinks").is_none());
+    assert!(compact["object"]["file_path"].is_null());
+
+    // Include selectively.
+    let with_blocks = get_document_payload_with_options(
+        &conn,
+        None,
+        &created.id,
+        DocumentPayloadOptions {
+            include_blocks: true,
+            ..Default::default()
+        },
+    )
+    .expect("with blocks");
+    assert!(with_blocks.get("blocks").is_some());
+    assert!(with_blocks.get("backlinks").is_none());
+
+    // Targeted edit + append succeeds.
+    update_document_op(
+        &mut conn,
+        None,
+        UpdateDocParams {
+            object_id: created.id.clone(),
+            title: None,
+            markdown: None,
+            edits: Some(vec![TextEdit {
+                old_text: "Section A".to_string(),
+                new_text: "Section A (updated)".to_string(),
+                replace_all: false,
+            }]),
+            append_markdown: Some("\n## Added\nDone".to_string()),
+            folder_path: None,
+            expected_hash: None,
+            type_key: None,
+            properties: None,
+        },
+    )
+    .expect("targeted edit");
+
+    let (_, raw_md, _, _) =
+        get_document_raw_markdown(&conn, None, &created.id).expect("raw markdown");
+    assert!(raw_md.contains("Section A (updated)"));
+    assert!(raw_md.contains("## Added"));
+
+    // Missing old_text yields conflict error.
+    let err = update_document_op(
+        &mut conn,
+        None,
+        UpdateDocParams {
+            object_id: created.id.clone(),
+            title: None,
+            markdown: None,
+            edits: Some(vec![TextEdit {
+                old_text: "DOES_NOT_EXIST".to_string(),
+                new_text: "x".to_string(),
+                replace_all: false,
+            }]),
+            append_markdown: None,
+            folder_path: None,
+            expected_hash: None,
+            type_key: None,
+            properties: None,
+        },
+    )
+    .expect_err("edit not found");
+    assert_eq!(err.code(), "edit_not_found");
+
+    // Combining full markdown with edits yields bad request.
+    let err2 = update_document_op(
+        &mut conn,
+        None,
+        UpdateDocParams {
+            object_id: created.id.clone(),
+            title: None,
+            markdown: Some("full".to_string()),
+            edits: None,
+            append_markdown: Some("extra".to_string()),
+            folder_path: None,
+            expected_hash: None,
+            type_key: None,
+            properties: None,
+        },
+    )
+    .expect_err("conflicting edit fields");
+    assert_eq!(err2.code(), "conflicting_edit_fields");
+
+    // Compact API index is non-empty and much smaller than the full JSON index.
+    let compact_idx = super::docs::compact_index_text();
+    let full_idx_len = super::docs::api_index().to_string().len();
+    assert!(compact_idx.contains("GET  /v1/spaces"));
+    assert!(compact_idx.len() < full_idx_len / 2);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1084,7 +1084,7 @@ const previewState: {
         id: "obj-guide-ai",
         space_id: spaceId,
         type_id: "type-page",
-        title: "Shortcuts & AI / MCP Integration",
+        title: "Shortcuts & Local API",
         icon: "keyboard",
         folder_path: "Getting Started",
         file_rel_path: null,
@@ -1140,7 +1140,7 @@ const previewState: {
       },
       {
         type: "bullet_list",
-        text: "Shortcuts & AI / MCP Integration — move quickly with keyboard shortcuts and connect AI agents safely via MCP or Local API.",
+        text: "Shortcuts & Local API — move quickly with keyboard shortcuts and connect AI agents safely via the Local API or CLI.",
       },
       { type: "divider" },
       { type: "heading_2", text: "Quick start checklist" },
@@ -1328,10 +1328,10 @@ const previewState: {
           ],
         },
       },
-      { type: "heading_2", text: "Local API, CLI & MCP" },
+      { type: "heading_2", text: "Local API & CLI" },
       {
         type: "bullet_list",
-        text: "Open Settings → AI & Local API to connect tools like Claude Code, Codex, or Gemini CLI.",
+        text: "Open Settings → Local API to enable the loopback server, pair AI agents, and manage scoped API keys.",
       },
       {
         type: "bullet_list",
@@ -1339,7 +1339,7 @@ const previewState: {
       },
       {
         type: "code",
-        text: "# Run the karsabase MCP server over stdio\nkarsabase-cli mcp --api-key <YOUR_KARSABASE_API_KEY>",
+        text: "# Discover Local API endpoints (compact)\ncurl -s \"http://127.0.0.1:31019/v1?format=compact\"",
         props: { language: "bash", title: "terminal", variant: "terminal" },
       },
       {
@@ -2886,160 +2886,4 @@ export async function listenLocalApiDataChanged(
     (event) => handler(event.payload)
   );
   return unlisten;
-}
-
-// ---------------------------------------------------------------------------
-// One-click Desktop Agent MCP Connectors
-// ---------------------------------------------------------------------------
-
-export interface AgentIntegrationStatus {
-  id:
-    | "antigravity"
-    | "opencode"
-    | "claude_desktop"
-    | "claude_code"
-    | "chatgpt"
-    | "codex"
-    | "cursor"
-    | string;
-  name: string;
-  config_path: string;
-  config_exists: boolean;
-  installed: boolean;
-  connected: boolean;
-  supports_auto_connect: boolean;
-  download_url: string;
-  cli_command: string;
-}
-
-export interface ConnectAgentInput {
-  agent_id: string;
-  allowed_space_ids: string[];
-  access: "read" | "read_write";
-  expires_in_days: number | null;
-}
-
-export interface ConnectAgentResult {
-  agent: AgentIntegrationStatus;
-  key: ApiKeyRecord;
-}
-
-const PREVIEW_AGENTS: AgentIntegrationStatus[] = [
-  {
-    id: "antigravity",
-    name: "Antigravity",
-    config_path: "~/.gemini/antigravity/mcp_config.json",
-    config_exists: true,
-    installed: true,
-    connected: false,
-    supports_auto_connect: true,
-    download_url: "https://antigravity.google",
-    cli_command: "karsabase-cli",
-  },
-  {
-    id: "opencode",
-    name: "OpenCode",
-    config_path: "~/.config/opencode/opencode.json",
-    config_exists: true,
-    installed: true,
-    connected: false,
-    supports_auto_connect: true,
-    download_url: "https://opencode.ai",
-    cli_command: "karsabase-cli",
-  },
-  {
-    id: "claude_desktop",
-    name: "Claude Desktop",
-    config_path: "%APPDATA%\\Claude\\claude_desktop_config.json",
-    config_exists: false,
-    installed: false,
-    connected: false,
-    supports_auto_connect: true,
-    download_url: "https://claude.ai/download",
-    cli_command: "karsabase-cli",
-  },
-  {
-    id: "claude_code",
-    name: "Claude Code",
-    config_path: "~/.claude.json",
-    config_exists: false,
-    installed: false,
-    connected: false,
-    supports_auto_connect: true,
-    download_url: "https://docs.anthropic.com/en/docs/claude-code",
-    cli_command: "karsabase-cli",
-  },
-  {
-    id: "chatgpt",
-    name: "ChatGPT",
-    config_path: "~/.config/chatgpt",
-    config_exists: false,
-    installed: false,
-    connected: false,
-    supports_auto_connect: false,
-    download_url: "https://chatgpt.com/download",
-    cli_command: "karsabase-cli",
-  },
-  {
-    id: "codex",
-    name: "Codex",
-    config_path: "~/.codex/config.toml",
-    config_exists: false,
-    installed: false,
-    connected: false,
-    supports_auto_connect: false,
-    download_url: "https://openai.com/codex",
-    cli_command: "karsabase-cli",
-  },
-  {
-    id: "cursor",
-    name: "Cursor",
-    config_path: "~/.cursor/mcp.json",
-    config_exists: false,
-    installed: false,
-    connected: false,
-    supports_auto_connect: true,
-    download_url: "https://cursor.com",
-    cli_command: "karsabase-cli",
-  },
-];
-
-export async function listAgentIntegrations(): Promise<AgentIntegrationStatus[]> {
-  if (isTauriRuntime()) {
-    return await invoke<AgentIntegrationStatus[]>("list_agent_integrations_cmd");
-  }
-  return PREVIEW_AGENTS.map((a) => ({ ...a }));
-}
-
-export async function connectAgent(
-  input: ConnectAgentInput
-): Promise<ConnectAgentResult> {
-  if (isTauriRuntime()) {
-    return await invoke<ConnectAgentResult>("connect_agent_cmd", { input });
-  }
-  const target = PREVIEW_AGENTS.find((a) => a.id === input.agent_id);
-  if (!target) throw new Error("Unsupported agent");
-  const created = await createApiKey({
-    name: target.name,
-    allowed_space_ids: input.allowed_space_ids,
-    access: input.access,
-    expires_in_days: input.expires_in_days,
-  });
-  target.connected = true;
-  target.config_exists = true;
-  return { agent: { ...target }, key: created.key };
-}
-
-export async function disconnectAgent(
-  agentId: string
-): Promise<AgentIntegrationStatus> {
-  if (isTauriRuntime()) {
-    return await invoke<AgentIntegrationStatus>("disconnect_agent_cmd", {
-      agentId,
-    });
-  }
-  const target = PREVIEW_AGENTS.find((a) => a.id === agentId);
-  if (!target) throw new Error("Unsupported agent");
-  target.connected = false;
-  return { ...target };
 }

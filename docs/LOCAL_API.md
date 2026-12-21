@@ -3,8 +3,8 @@
 Local API untuk agent/AI mengakses workspace karsabase lewat HTTP loopback.
 Default: `http://127.0.0.1:31019` (harus diaktifkan dulu di **Settings → Local API**).
 
-> **Indeks mesin:** `GET /v1` (tanpa auth) mengembalikan manifest lengkap endpoint,
-> query parameter, bentuk respons, dan daftar error code.
+> **Indeks mesin:** `GET /v1` (tanpa auth) mengembalikan manifest lengkap JSON.
+> Untuk discovery hemat token, gunakan `GET /v1?format=compact` (atau header `Accept: text/plain`).
 
 ## Aturan klien
 
@@ -164,24 +164,31 @@ Snippet memakai penanda `[kata]` untuk highlight dan `…` untuk elipsis.
 
 ### `GET /v1/objects/{object_id}`
 
-Respons memuat `object` (ringkasan + `type_key`/`type_name`/`layout`),
-`markdown` lengkap **dengan** YAML frontmatter, `body_markdown` (tanpa
-frontmatter), `frontmatter_raw`, `has_frontmatter`, `cover`, `blocks`,
-`properties` (map `key → value` siap baca), `property_values` (raw UUID),
-`backlinks`, `file_hash`, `file_mtime_ms`.
+Secara default mengembalikan respons **compact** agar hemat token:
+`object` (termasuk `type_key`, `type_name`, `layout`, dan `file_path` absolut bila
+berada di Sync Folder space), `markdown`, `properties` (`key → value`), dan `file_hash`.
 
-`markdown` dipertahankan untuk kompatibilitas; gunakan `body_markdown` bila
-hanya ingin konten tanpa frontmatter.
+Opsi query:
+- `?view=full` — sertakan semua field tambahan (`body_markdown`, `frontmatter_raw`, `has_frontmatter`, `blocks`, `property_values`, `backlinks`, `file_mtime_ms`).
+- `?include=blocks,property_values,backlinks` — pilih field tambahan tertentu saja.
+- `?format=markdown` (atau `Accept: text/markdown`) — kembalikan body `text/markdown; charset=utf-8` murni tanpa JSON wrapper, disertai header `X-Karsabase-Object-Id`, `X-Karsabase-Title`, `X-Karsabase-Hash`, dan `X-Karsabase-File-Path`.
 
 ### `POST /v1/spaces/{space_id}/documents`
 
 Body: `{"title":"Wajib","folder_path":"opsional","markdown":"opsional","type_key":"opsional (default page)","properties":{"status":"Todo"}}` → `201`
-dengan `{"object": {... + type metadata + properties}}`.
+dengan `{"object": {... + type metadata + file_path + properties}}`.
 
 ### `PATCH /v1/objects/{object_id}`
 
-Body (semua opsional): `title`, `folder_path`, `markdown`, `type_key`, `properties` (kirim `null` untuk menghapus nilai properti), `expected_hash`.
-`expected_hash` yang tidak cocok → `409 hash_conflict`.
+Mendukung dua mode:
+1. **JSON** (`title`, `folder_path`, `type_key`, `properties` dengan `null` untuk hapus, `expected_hash`), plus salah satu dari:
+   - `markdown` — ganti seluruh isi dokumen.
+   - `edits` — array `[{"old_text":"...","new_text":"...","replace_all":false}]` untuk patch lokal hemat token (`409 edit_not_found` / `409 edit_ambiguous`).
+   - `append_markdown` — tempel konten di akhir dokumen tanpa kirim ulang seluruh isi.
+2. **Raw Markdown** (`Content-Type: text/markdown`) — body request langsung berupa Markdown murni (tanpa JSON escaping). Header opsional `If-Match: <file_hash>` berlaku sebagai `expected_hash`.
+
+`expected_hash` / `If-Match` yang tidak cocok → `409 hash_conflict`.
+Menggabungkan `markdown` dengan `edits` atau `append_markdown` → `400 conflicting_edit_fields`.
 
 ### `GET /v1/boards/{object_id}`
 

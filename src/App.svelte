@@ -173,7 +173,7 @@
   let showArchiveModal = $state(false);
   let showCreateSpaceModal = $state(false);
   let showSettingsModal = $state(false);
-  let settingsInitialTab = $state<"space" | "appearance" | "ai_apps" | "local_api" | "shortcuts">("space");
+  let settingsInitialTab = $state<"space" | "appearance" | "local_api" | "shortcuts">("space");
   let incomingPairing = $state<PendingPairingView | null>(null);
   let availableUpdate = $state<UpdateCheckResult | null>(null);
   let archivedItems = $state<ObjectSummary[]>([]);
@@ -1097,7 +1097,7 @@
     }
   }
 
-  function openSettingsToTab(tab: "space" | "appearance" | "ai_apps" | "local_api" | "shortcuts") {
+  function openSettingsToTab(tab: "space" | "appearance" | "local_api" | "shortcuts") {
     settingsInitialTab = tab;
     if (tab === "local_api") {
       incomingPairing = null;

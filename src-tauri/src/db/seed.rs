@@ -245,7 +245,7 @@ pub fn seed_defaults_if_empty(conn: &Connection) -> Result<()> {
             },
             SeedBlock {
                 block_type: "bullet_list",
-                text: "Shortcuts & AI / MCP Integration — move quickly with keyboard shortcuts and connect AI agents safely via MCP or Local API.",
+                text: "Shortcuts & Local API — move quickly with keyboard shortcuts and connect AI agents safely via the Local API or CLI.",
                 props_json: "{}",
             },
             SeedBlock {
@@ -455,12 +455,12 @@ pub fn seed_defaults_if_empty(conn: &Connection) -> Result<()> {
         ],
     )?;
 
-    // 5. Shortcuts & AI / MCP Integration
+    // 5. Shortcuts & Local API
     seed_onboarding_doc(
         conn,
         &space_id,
         &page_type_id,
-        "Shortcuts & AI / MCP Integration",
+        "Shortcuts & Local API",
         "keyboard",
         "Getting Started",
         now + 4,
@@ -482,12 +482,12 @@ pub fn seed_defaults_if_empty(conn: &Connection) -> Result<()> {
             },
             SeedBlock {
                 block_type: "heading_2",
-                text: "Local API, CLI & MCP",
+                text: "Local API & CLI",
                 props_json: "{}",
             },
             SeedBlock {
                 block_type: "bullet_list",
-                text: "Open Settings → AI & Local API to connect tools like Claude Code, Codex, or Gemini CLI.",
+                text: "Open Settings → Local API to enable the loopback server, pair AI agents, and manage scoped API keys.",
                 props_json: "{}",
             },
             SeedBlock {
@@ -497,7 +497,7 @@ pub fn seed_defaults_if_empty(conn: &Connection) -> Result<()> {
             },
             SeedBlock {
                 block_type: "code",
-                text: "# Run the karsabase MCP server over stdio\nkarsabase-cli mcp --api-key <YOUR_KARSABASE_API_KEY>",
+                text: "# Discover Local API endpoints (compact)\ncurl -s \"http://127.0.0.1:31019/v1?format=compact\"",
                 props_json: r#"{"language":"bash","title":"terminal","variant":"terminal"}"#,
             },
             SeedBlock {

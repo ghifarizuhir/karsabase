@@ -214,8 +214,6 @@ COMMANDS:
   key list
   key create --name <n> [--space-id <id>]... [--all-spaces] [--access read|read_write] [--expires-days N]
   key revoke <id>
-  key delete <id>
-
-  mcp                    Start stdio MCP server (requires --api-key or KARSABASE_API_KEY)"
+  key delete <id>"
     );
 }

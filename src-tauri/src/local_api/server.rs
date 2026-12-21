@@ -1,13 +1,14 @@
 use super::docs;
 use super::http::{
     error_payload, parse_bearer_token, read_http_request, validate_local_request,
-    write_json_response, write_json_response_maybe_body, AuthHeaderError, ReadRequestError,
+    write_json_response, write_json_response_maybe_body, write_text_response_maybe_body,
+    AuthHeaderError, ReadRequestError,
 };
 use super::pairing::{
     handle_pairing_exchange, handle_pairing_request, prune_pairings, sanitize_app_name,
     ApprovePairingInput, PendingPairing, PendingPairingView,
 };
-use super::routes::{check_route, route_authenticated, RouteError};
+use super::routes::{check_route, route_authenticated, RouteError, RouteResponse};
 use super::{
     AUTH_FAILURE_WINDOW_SECS, AUTH_LOCKOUT_SECS, DEFAULT_LOCAL_API_PORT, MAX_AUTH_FAILURES,
     MAX_BODY_BYTES, MAX_CONCURRENT_CONNECTIONS,
@@ -418,6 +419,26 @@ fn handle_connection(
     // Public discovery endpoints.
     let public_path = req.path.trim_end_matches('/');
     if req.method == "GET" && public_path == "/v1" {
+        let wants_compact = req
+            .query
+            .get("format")
+            .is_some_and(|f| f.trim().eq_ignore_ascii_case("compact"))
+            || req
+                .headers
+                .get("accept")
+                .is_some_and(|a| a.to_ascii_lowercase().contains("text/plain"));
+        if wants_compact {
+            write_text_response_maybe_body(
+                &mut stream,
+                200,
+                "OK",
+                "text/plain; charset=utf-8",
+                docs::compact_index_text(),
+                &[],
+                include_body,
+            );
+            return;
+        }
         write_json_response_maybe_body(
             &mut stream,
             200,
@@ -611,8 +632,21 @@ fn handle_connection(
     };
 
     match route_authenticated(&mut conn, &access, &req, app_handle) {
-        Ok((status, reason, payload)) => {
+        Ok(RouteResponse::Json(status, reason, payload)) => {
             write_json_response_maybe_body(&mut stream, status, reason, payload, &[], include_body)
+        }
+        Ok(RouteResponse::Text(status, reason, content_type, body, headers)) => {
+            let borrowed: Vec<(&str, &str)> =
+                headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            write_text_response_maybe_body(
+                &mut stream,
+                status,
+                reason,
+                content_type,
+                &body,
+                &borrowed,
+                include_body,
+            );
         }
         Err(err) => write_route_error(&mut stream, &err, include_body),
     }

@@ -226,6 +226,8 @@ pub(crate) fn cmd_doc(
                     object_id: obj.id.clone(),
                     title,
                     markdown,
+                    edits: None,
+                    append_markdown: None,
                     folder_path,
                     expected_hash,
                     type_key,
@@ -526,13 +528,5 @@ pub(crate) fn cmd_key(
         }
         _ => return Err(format!("unknown command: key {}", sub)),
     }
-    Ok(())
-}
-
-pub(crate) fn cmd_mcp(conn: &mut Connection, access: &Option<AccessContext>) -> Result<(), String> {
-    let Some(ref ctx) = access else {
-        return Err("mcp requires a scoped API key via --api-key or KARSABASE_API_KEY".to_string());
-    };
-    karsabase_lib::mcp::run_mcp_stdio(conn, ctx)?;
     Ok(())
 }

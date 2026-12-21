@@ -61,7 +61,8 @@ const API_INDEX_JSON: &str = r##"{
     "ids": "UUID strings (lowercase canonical form)",
     "folder_path": "Empty string means space root.",
     "file_rel_path": "null when the object is not linked to a disk file.",
-    "markdown": "GET /v1/objects/:id includes full markdown with YAML frontmatter plus body_markdown/frontmatter_raw.",
+    "file_path": "Absolute disk path when the object belongs to a Sync Folder space, otherwise null.",
+    "markdown": "GET /v1/objects/:id returns compact payload by default (object, markdown, properties, file_hash). Pass ?view=full or ?include=blocks,property_values,backlinks for extra fields, or ?format=markdown for raw text/markdown.",
     "titles": "May be empty for untitled objects (e.g. bookmarks); inspect property_values/blocks."
   },
   "errors": {
@@ -257,18 +258,16 @@ const API_INDEX_JSON: &str = r##"{
       "method": "GET",
       "path": "/v1/objects/{object_id}",
       "auth": "bearer",
+      "query": {
+        "view": "compact (default) | full",
+        "include": "comma-separated: blocks, property_values, backlinks, all",
+        "format": "json (default) | markdown (returns text/markdown with X-Karsabase-Hash & X-Karsabase-File-Path)"
+      },
       "response": {
-        "object": "ObjectSummary + type_key/type_name/layout",
+        "object": "ObjectSummary + type_key/type_name/layout/file_path",
         "markdown": "full markdown with YAML frontmatter",
-        "body_markdown": "markdown body without frontmatter",
-        "frontmatter_raw": "raw frontmatter block (may be empty)",
-        "has_frontmatter": "boolean",
-        "blocks": ["Block"],
         "properties": {"<property_key>": "parsed value"},
-        "property_values": ["PropertyValue"],
-        "backlinks": ["Backlink"],
-        "file_hash": "string | null",
-        "file_mtime_ms": "integer | null"
+        "file_hash": "string | null"
       }
     },
     {
@@ -278,12 +277,14 @@ const API_INDEX_JSON: &str = r##"{
       "body": {
         "title": "optional string",
         "folder_path": "optional string",
-        "markdown": "optional string",
+        "markdown": "optional string (full replace; or send raw Content-Type: text/markdown with optional If-Match header)",
+        "edits": "optional array of {old_text, new_text, replace_all?} for targeted edits",
+        "append_markdown": "optional string to append to the document",
         "type_key": "optional non-board object type key",
         "properties": "optional object mapping property keys (or UUIDs) to values; null clears",
         "expected_hash": "optional string"
       },
-      "response": {"object": "ObjectSummary + type metadata + properties"}
+      "response": {"object": "ObjectSummary + type metadata + file_path + properties"}
     },
     {
       "method": "DELETE",
@@ -325,6 +326,39 @@ const API_INDEX_JSON: &str = r##"{
     }
   ]
 }"##;
+
+const COMPACT_INDEX_TEXT: &str = "\
+karsabase Local API v1 (no Origin header; Host: 127.0.0.1:<port>)
+Auth: Authorization: Bearer <krt_...>
+Public:
+  GET  /v1[?format=compact]         Index (text/plain with format=compact)
+  GET  /v1/health                   Health & version
+  POST /v1/pair/request             {\"app_name\":\"...\"} -> {request_id}
+  POST /v1/pair/exchange            {\"request_id\":\"...\",\"code\":\"123456\"} -> {api_key}
+Spaces:
+  GET  /v1/spaces                   List accessible spaces
+  GET  /v1/spaces/:id/types         List object types
+  GET  /v1/spaces/:id/schema        Object types + properties
+  GET  /v1/spaces/:id/objects       ?kind=all|doc|board&folder_path=&type_key=&limit=&offset=
+  GET  /v1/spaces/:id/search        ?q=<query>&limit=
+  POST /v1/spaces/:id/documents     {title, folder_path?, markdown?, type_key?, properties?}
+  POST /v1/spaces/:id/boards        {title, folder_path?}
+Objects (objects include absolute file_path for Sync Folder spaces):
+  GET    /v1/objects/:id            Default compact JSON (object, markdown, properties, file_hash)
+                                    ?view=full | ?include=blocks,property_values,backlinks
+                                    ?format=markdown -> raw text/markdown + X-Karsabase-Hash
+  PATCH  /v1/objects/:id            JSON: {title?, folder_path?, markdown?|edits?|append_markdown?, type_key?, properties?, expected_hash?}
+                                    edits: [{old_text, new_text, replace_all?}]
+                                    Raw: Content-Type: text/markdown (+ optional If-Match: <hash>)
+  DELETE /v1/objects/:id
+Boards:
+  GET  /v1/boards/:id               Board summary
+  POST /v1/boards/:id/mutate        {ops:[...]}
+";
+
+pub(super) fn compact_index_text() -> &'static str {
+    COMPACT_INDEX_TEXT
+}
 
 pub(super) fn api_index() -> Value {
     let mut manifest: Value =
