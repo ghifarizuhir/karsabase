@@ -40,7 +40,7 @@ export class LocalApiState {
   localApiStatus = $state<LocalApiStatus>({ ...DEFAULT_STATUS });
   togglingLocalApi = $state(false);
   editingPort = $state(false);
-  portDraft = $state("31019");
+  portDraft = $state<string | number>("31019");
 
   apiKeys = $state<ApiKeyRecord[]>([]);
   apiKeysLoading = $state(false);
@@ -155,7 +155,8 @@ export class LocalApiState {
   }
 
   async savePort() {
-    const parsed = Number.parseInt(this.portDraft.trim(), 10);
+    // `bind:value` on <input type="number"> yields a number, while start/cancel set a string.
+    const parsed = Number.parseInt(String(this.portDraft).trim(), 10);
     if (!Number.isFinite(parsed) || parsed < 1024 || parsed > 65535) {
       this.apiKeyError = "Choose a port number between 1024 and 65535.";
       return;
