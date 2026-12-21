@@ -12,15 +12,22 @@
   import { cardTextToNote } from "$lib/board/cardMarkdown";
   import type { CardElement } from "$lib/board/elements";
   import CollectionView from "$lib/features/collection/CollectionView.svelte";
-  import CommandPalette from "$lib/features/search/CommandPalette.svelte";
-  import ArchiveModal from "$lib/features/archive/ArchiveModal.svelte";
-  import CreateSpaceModal from "$lib/features/archive/CreateSpaceModal.svelte";
-  import SettingsModal from "$lib/features/settings/SettingsModal.svelte";
   import type { SettingsTab } from "$lib/features/settings/settingsTabs";
-  import ToastHost, { type ToastItem } from "$lib/shared/ToastHost.svelte";
   import { initSettings } from "$lib/settings.svelte";
-  import { toastState, pushToast, dismissToast, disposeToasts } from "$lib/stores/toasts.svelte";
+  import { pushToast, disposeToasts } from "$lib/stores/toasts.svelte";
   import { updateState, checkForAppUpdate, openUpdateReleaseUrl } from "$lib/stores/updateState.svelte";
+  import {
+    addTabIfMissing,
+    canGoBack as canGoBackIndex,
+    canGoForward as canGoForwardIndex,
+    pushHistoryEntry,
+    removeObjectTab as removeObjectTabFromList,
+    removeTab,
+    tabIdForEntry,
+    type NavEntry,
+    type WorkspaceTab,
+  } from "$lib/domain/navigation";
+  import AppOverlays from "$lib/features/workspace/AppOverlays.svelte";
   import {
     archiveObject,
     checkForUpdate,
@@ -81,14 +88,6 @@
     type ViewDef,
     type WorkspaceSnapshot,
   } from "$lib/workspace";
-
-  type NavEntry =
-    | { kind: "object"; objectId: string }
-    | { kind: "collection"; typeId: string | null };
-
-  type WorkspaceTab =
-    | { id: string; kind: "object"; objectId: string }
-    | { id: string; kind: "collection"; typeId: string | null };
 
   let snapshot = $state<WorkspaceSnapshot | null>(null);
   let selectedObjectId = $state<string | null>(null);
@@ -310,10 +309,8 @@
 
   const workspaceOffsetPx = $derived(8 + (showSidebar ? 256 : 0));
 
-  const canGoBack = $derived(historyIndex > 0);
-  const canGoForward = $derived(
-    historyIndex >= 0 && historyIndex < historyStack.length - 1
-  );
+  const canGoBack = $derived(canGoBackIndex(historyIndex));
+  const canGoForward = $derived(canGoForwardIndex(historyIndex, historyStack.length));
 
   const titleBarTabs = $derived.by((): TitleBarTab[] => {
     const types = snapshot?.object_types ?? [];
@@ -343,22 +340,10 @@
     });
   });
 
-  function tabIdForEntry(entry: NavEntry): string {
-    return entry.kind === "object"
-      ? `obj:${entry.objectId}`
-      : `col:${entry.typeId ?? "all"}`;
-  }
-
   function ensureTab(entry: NavEntry) {
-    const id = tabIdForEntry(entry);
-    if (!openTabs.some((t) => t.id === id)) {
-      const next: WorkspaceTab =
-        entry.kind === "object"
-          ? { id, kind: "object", objectId: entry.objectId }
-          : { id, kind: "collection", typeId: entry.typeId };
-      openTabs = [...openTabs, next];
-    }
-    activeTabId = id;
+    const res = addTabIfMissing(openTabs, entry);
+    openTabs = res.tabs;
+    activeTabId = res.tabId;
   }
 
   async function handleSelectTab(tabId: string) {
@@ -374,27 +359,24 @@
 
   async function handleCloseTab(tabId: string) {
     if (openTabs.length <= 1) return;
-    const idx = openTabs.findIndex((t) => t.id === tabId);
-    if (idx === -1) return;
-    const nextTabs = openTabs.filter((t) => t.id !== tabId);
     const wasActive = activeTabId === tabId;
-    openTabs = nextTabs;
-    if (wasActive) {
-      const fallback = nextTabs[Math.max(0, idx - 1)] ?? nextTabs[0];
-      if (fallback) {
-        if (fallback.kind === "object") {
-          await selectObject(fallback.objectId);
-        } else {
-          await openCollection(fallback.typeId);
-        }
+    const res = removeTab(openTabs, tabId);
+    if (res.tabs === openTabs) return;
+    openTabs = res.tabs;
+    if (wasActive && res.fallback) {
+      if (res.fallback.kind === "object") {
+        await selectObject(res.fallback.objectId);
+      } else {
+        await openCollection(res.fallback.typeId);
       }
     }
   }
 
   function removeObjectFromTabs(objectId: string) {
     const id = `obj:${objectId}`;
-    if (!openTabs.some((t) => t.id === id)) return;
-    openTabs = openTabs.filter((t) => t.id !== id);
+    const next = removeObjectTabFromList(openTabs, objectId);
+    if (next === openTabs) return;
+    openTabs = next;
     if (activeTabId === id) {
       activeTabId = null;
     }
@@ -413,23 +395,10 @@
   }
 
   function pushHistory(entry: NavEntry) {
-    const current = historyStack[historyIndex];
-    if (
-      current &&
-      current.kind === entry.kind &&
-      ((current.kind === "object" &&
-        entry.kind === "object" &&
-        current.objectId === entry.objectId) ||
-        (current.kind === "collection" &&
-          entry.kind === "collection" &&
-          current.typeId === entry.typeId))
-    ) {
-      return;
-    }
-    const truncated = historyStack.slice(0, historyIndex + 1);
-    truncated.push(entry);
-    historyStack = truncated;
-    historyIndex = truncated.length - 1;
+    const res = pushHistoryEntry(historyStack, historyIndex, entry);
+    if (res.stack === historyStack) return;
+    historyStack = res.stack;
+    historyIndex = res.index;
   }
 
   async function flushPendingEdits() {
@@ -1983,437 +1952,310 @@
   </div>
 </div>
 
-<ToastHost toasts={toastState.items} onDismiss={dismissToast} />
-
-{#if showCommandPalette && snapshot}
-  <CommandPalette
-    spaceId={snapshot.active_space_id}
-    objectTypes={snapshot.object_types}
-    onClose={() => (showCommandPalette = false)}
-    onOpenObject={(oid) => selectObject(oid)}
-    onOpenCollection={(tid) => openCollection(tid)}
-    onCreateObject={(tid) => handleCreateObject(tid)}
-  />
-{/if}
-
-{#if showArchiveModal && snapshot}
-  <ArchiveModal
-    items={archivedItems}
-    objectTypes={snapshot.object_types}
-    onRestore={handleRestoreArchived}
-    onDeleteForever={handleDeleteArchived}
-    onClose={() => (showArchiveModal = false)}
-  />
-{/if}
-
-{#if showCreateSpaceModal}
-  <CreateSpaceModal
-    onCreateSpace={handleCreateSpace}
-    onOpenLinkedFolder={handleOpenLinkedFolder}
-    onImportSpaceFolder={handleImportSpaceFromFolder}
-    onClose={() => (showCreateSpaceModal = false)}
-  />
-{/if}
-
-{#if showSettingsModal}
-  <SettingsModal
-    spaces={snapshot?.spaces ?? []}
-    activeSpaceId={snapshot?.active_space_id ?? ""}
-    objectCount={snapshot?.objects.length ?? 0}
-    initialTab={settingsInitialTab}
-    onClose={() => {
-      showSettingsModal = false;
-      settingsInitialTab = "space";
-    }}
-  />
-{/if}
-
-{#if incomingPairing && !showSettingsModal}
-  <div class="pairing-toast" role="alertdialog" aria-label="Agent pairing request">
-    <div class="pairing-toast-head">
-      <div>
-        <div class="pairing-toast-title">Agent pairing: {incomingPairing.app_name}</div>
-        <div class="pairing-toast-sub">Review spaces &amp; permissions in Local API</div>
-      </div>
-      <div class="pairing-toast-code">{incomingPairing.code}</div>
-    </div>
-    <div class="pairing-toast-actions">
-      <button
-        type="button"
-        class="pairing-toast-dismiss"
-        onclick={() => (incomingPairing = null)}
-      >
-        Dismiss
-      </button>
-      <button
-        type="button"
-        class="pairing-toast-open"
-        onclick={() => openSettingsToTab("local_api")}
-      >
-        Review in Settings
-      </button>
-    </div>
-  </div>
-{/if}
+<AppOverlays
+  {snapshot}
+  {archivedItems}
+  {incomingPairing}
+  {settingsInitialTab}
+  {showCommandPalette}
+  {showArchiveModal}
+  {showCreateSpaceModal}
+  {showSettingsModal}
+  onCloseCommandPalette={() => (showCommandPalette = false)}
+  onOpenObject={(oid) => selectObject(oid)}
+  onOpenCollection={(tid) => openCollection(tid)}
+  onCreateObject={(tid) => handleCreateObject(tid)}
+  onRestoreArchived={handleRestoreArchived}
+  onDeleteArchived={handleDeleteArchived}
+  onCloseArchive={() => (showArchiveModal = false)}
+  onCreateSpace={handleCreateSpace}
+  onOpenLinkedFolder={handleOpenLinkedFolder}
+  onImportSpaceFolder={handleImportSpaceFromFolder}
+  onCloseCreateSpace={() => (showCreateSpaceModal = false)}
+  onCloseSettings={() => {
+    showSettingsModal = false;
+    settingsInitialTab = "space";
+  }}
+  onDismissPairing={() => (incomingPairing = null)}
+  onOpenPairingSettings={() => openSettingsToTab("local_api")}
+/>
 
 <style>
   .app-frame {
-      display: flex;
-      flex-direction: column;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      overscroll-behavior: none;
-      background: var(--bg-frame);
-    }
-
-    .shell {
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      width: 100%;
-      overflow: hidden;
-      overscroll-behavior: none;
-      background: var(--bg-frame);
-      padding: 0 8px 8px 8px;
-      gap: 0;
-    }
-
-    .workspace {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      background: var(--bg-canvas);
-      border-radius: var(--radius-panel);
-      border: 1px solid rgba(var(--ink-rgb), 0.08);
-      box-shadow: var(--shadow-canvas);
-      overflow: hidden;
-    }
-
-    .error-banner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 8px 16px;
-      background: rgba(239, 68, 68, 0.15);
-      border-bottom: 1px solid rgba(248, 113, 113, 0.35);
-      color: #fecaca;
-      font-size: 12px;
-    }
-
-    .conflict-banner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 8px 16px;
-      background: rgba(245, 158, 11, 0.12);
-      border-bottom: 1px solid rgba(251, 191, 36, 0.32);
-      color: #fde68a;
-      font-size: 12px;
-    }
-
-    .conflict-msg {
-      min-width: 0;
-    }
-
-    .conflict-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    .conflict-btn {
-      padding: 4px 9px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 500;
-      color: #fde68a;
-      background: rgba(var(--ink-rgb), 0.06);
-      border: 1px solid rgba(251, 191, 36, 0.28);
-      display: inline-flex;
-      align-items: center;
-    }
-
-    .conflict-btn:hover {
-      background: rgba(var(--ink-rgb), 0.12);
-    }
-
-    .conflict-btn.primary {
-      background: rgba(59, 130, 246, 0.22);
-      border-color: rgba(96, 165, 250, 0.48);
-      color: #dbeafe;
-    }
-
-    .conflict-btn.warn {
-      background: rgba(245, 158, 11, 0.22);
-      border-color: rgba(251, 191, 36, 0.5);
-      color: #fef3c7;
-    }
-
-    .editor-scroll-wrap {
-      position: relative;
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-    }
-
-    .editor-scroll {
-      flex: 1;
-      overflow-y: auto;
-      overscroll-behavior: none;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .editor-canvas {
-      padding: 28px 64px 72px;
-      max-width: 920px;
-      width: 100%;
-      margin: 0 auto;
-      overflow: visible;
-    }
-
-    .doc-header {
-      margin-bottom: 20px;
-    }
-
-    .doc-meta-controls {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 6px;
-      margin-bottom: 8px;
-      min-height: 22px;
-    }
-
-    .doc-type-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 3px 9px 3px 7px;
-      border-radius: 7px;
-      border: 1px solid transparent;
-      font-size: 12px;
-      font-weight: 600;
-      line-height: 1.2;
-    }
-
-    .doc-type-label {
-      letter-spacing: -0.005em;
-    }
-
-    .doc-title-input {
-      width: 100%;
-      margin: 0;
-      padding: 0;
-      border: none;
-      background: transparent;
-      color: var(--text-primary);
-      font-family: inherit;
-      font-size: 30px;
-      font-weight: 700;
-      letter-spacing: -0.025em;
-      line-height: 1.2;
-      outline: none;
-    }
-
-    .doc-title-input::placeholder {
-      color: var(--text-muted);
-    }
-
-    .doc-inline-meta {
-      margin-top: 8px;
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 6px;
-      font-size: 13px;
-    }
-
-    .meta-link.muted {
-      color: var(--text-muted);
-    }
-
-    .meta-dot {
-      color: var(--text-muted);
-      user-select: none;
-    }
-
-    .doc-placeholder {
-      color: var(--text-muted);
-      margin: 8px 0 0;
-      font-size: 13px;
-    }
-
-    .empty-canvas h2 {
-      margin: 0 0 8px;
-      font-size: 20px;
-      font-weight: 600;
-    }
-
-    .panel-slot {
-      display: flex;
-      flex-shrink: 0;
-      min-height: 0;
-      overflow: hidden;
-      opacity: 1;
-      transition:
-        width var(--dur-slow) var(--ease-out),
-        margin-left var(--dur-slow) var(--ease-out),
-        margin-right var(--dur-slow) var(--ease-out),
-        opacity 160ms var(--ease-out);
-    }
-
-    .panel-inner {
-      display: flex;
-      min-height: 0;
-      transition: transform var(--dur-slow) var(--ease-out);
-    }
-
-    .sidebar-slot {
-      width: 248px;
-      margin-right: 8px;
-    }
-
-    .sidebar-slot.closed {
-      width: 0;
-      margin-right: 0;
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    .sidebar-slot.closed .panel-inner {
-      transform: translateX(-20px);
-    }
-
-    .inspector-slot {
-      width: 296px;
-      margin-left: 8px;
-    }
-
-    .inspector-slot.closed {
-      width: 0;
-      margin-left: 0;
-      opacity: 0;
-      pointer-events: none;
-    }
-
-    .inspector-slot.closed .panel-inner {
-      transform: translateX(20px);
-    }
-
-    .collection-fade {
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-      animation: pageRiseIn 150ms var(--ease-out);
-    }
-
-    .doc-fade {
-      animation: pageRiseIn 150ms var(--ease-out);
-    }
-
-    .board-page {
-      min-height: 0;
-    }
-
-    @keyframes pageRiseIn {
-      from {
-        opacity: 0;
-        transform: translateY(4px);
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        background: var(--bg-frame);
       }
-      to {
+
+      .shell {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        width: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
+        background: var(--bg-frame);
+        padding: 0 8px 8px 8px;
+        gap: 0;
+      }
+
+      .workspace {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg-canvas);
+        border-radius: var(--radius-panel);
+        border: 1px solid rgba(var(--ink-rgb), 0.08);
+        box-shadow: var(--shadow-canvas);
+        overflow: hidden;
+      }
+
+      .error-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 16px;
+        background: rgba(239, 68, 68, 0.15);
+        border-bottom: 1px solid rgba(248, 113, 113, 0.35);
+        color: #fecaca;
+        font-size: 12px;
+      }
+
+      .conflict-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 16px;
+        background: rgba(245, 158, 11, 0.12);
+        border-bottom: 1px solid rgba(251, 191, 36, 0.32);
+        color: #fde68a;
+        font-size: 12px;
+      }
+
+      .conflict-msg {
+        min-width: 0;
+      }
+
+      .conflict-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
+
+      .conflict-btn {
+        padding: 4px 9px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 500;
+        color: #fde68a;
+        background: rgba(var(--ink-rgb), 0.06);
+        border: 1px solid rgba(251, 191, 36, 0.28);
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .conflict-btn:hover {
+        background: rgba(var(--ink-rgb), 0.12);
+      }
+
+      .conflict-btn.primary {
+        background: rgba(59, 130, 246, 0.22);
+        border-color: rgba(96, 165, 250, 0.48);
+        color: #dbeafe;
+      }
+
+      .conflict-btn.warn {
+        background: rgba(245, 158, 11, 0.22);
+        border-color: rgba(251, 191, 36, 0.5);
+        color: #fef3c7;
+      }
+
+      .editor-scroll-wrap {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .editor-scroll {
+        flex: 1;
+        overflow-y: auto;
+        overscroll-behavior: none;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .editor-canvas {
+        padding: 28px 64px 72px;
+        max-width: 920px;
+        width: 100%;
+        margin: 0 auto;
+        overflow: visible;
+      }
+
+      .doc-header {
+        margin-bottom: 20px;
+      }
+
+      .doc-meta-controls {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        margin-bottom: 8px;
+        min-height: 22px;
+      }
+
+      .doc-type-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px 3px 7px;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+
+      .doc-type-label {
+        letter-spacing: -0.005em;
+      }
+
+      .doc-title-input {
+        width: 100%;
+        margin: 0;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 30px;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        line-height: 1.2;
+        outline: none;
+      }
+
+      .doc-title-input::placeholder {
+        color: var(--text-muted);
+      }
+
+      .doc-inline-meta {
+        margin-top: 8px;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        font-size: 13px;
+      }
+
+      .meta-link.muted {
+        color: var(--text-muted);
+      }
+
+      .meta-dot {
+        color: var(--text-muted);
+        user-select: none;
+      }
+
+      .doc-placeholder {
+        color: var(--text-muted);
+        margin: 8px 0 0;
+        font-size: 13px;
+      }
+
+      .empty-canvas h2 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 600;
+      }
+
+      .panel-slot {
+        display: flex;
+        flex-shrink: 0;
+        min-height: 0;
+        overflow: hidden;
         opacity: 1;
-        transform: translateY(0);
+        transition:
+          width var(--dur-slow) var(--ease-out),
+          margin-left var(--dur-slow) var(--ease-out),
+          margin-right var(--dur-slow) var(--ease-out),
+          opacity 160ms var(--ease-out);
       }
-    }
 
-    .pairing-toast {
-      position: fixed;
-      right: 20px;
-      bottom: 20px;
-      z-index: 95;
-      width: min(360px, calc(100vw - 32px));
-      padding: 12px 14px;
-      border-radius: 12px;
-      border: 1px solid rgba(96, 165, 250, 0.45);
-      background: var(--bg-card);
-      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
+      .panel-inner {
+        display: flex;
+        min-height: 0;
+        transition: transform var(--dur-slow) var(--ease-out);
+      }
 
-    .pairing-toast-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
+      .sidebar-slot {
+        width: 248px;
+        margin-right: 8px;
+      }
 
-    .pairing-toast-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-primary);
-    }
+      .sidebar-slot.closed {
+        width: 0;
+        margin-right: 0;
+        opacity: 0;
+        pointer-events: none;
+      }
 
-    .pairing-toast-sub {
-      font-size: 11.5px;
-      color: var(--text-secondary);
-      margin-top: 2px;
-    }
+      .sidebar-slot.closed .panel-inner {
+        transform: translateX(-20px);
+      }
 
-    .pairing-toast-code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 18px;
-      font-weight: 700;
-      letter-spacing: 0.14em;
-      padding: 4px 10px;
-      border-radius: 8px;
-      background: var(--bg-input);
-      border: 1px solid rgba(96, 165, 250, 0.5);
-      color: #93c5fd;
-      flex-shrink: 0;
-    }
+      .inspector-slot {
+        width: 296px;
+        margin-left: 8px;
+      }
 
-    .pairing-toast-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
+      .inspector-slot.closed {
+        width: 0;
+        margin-left: 0;
+        opacity: 0;
+        pointer-events: none;
+      }
 
-    .pairing-toast-dismiss,
-    .pairing-toast-open {
-      height: 28px;
-      padding: 0 10px;
-      border-radius: 7px;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-    }
+      .inspector-slot.closed .panel-inner {
+        transform: translateX(20px);
+      }
 
-    .pairing-toast-dismiss {
-      color: var(--text-secondary);
-    }
+      .collection-fade {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        animation: pageRiseIn 150ms var(--ease-out);
+      }
 
-    .pairing-toast-dismiss:hover {
-      background: var(--bg-surface-hover);
-      color: var(--text-primary);
-    }
+      .doc-fade {
+        animation: pageRiseIn 150ms var(--ease-out);
+      }
 
-    .pairing-toast-open {
-      background: #60a5fa;
-      color: #0e1726;
-    }
+      .board-page {
+        min-height: 0;
+      }
 
-    .pairing-toast-open:hover {
-      opacity: 0.92;
-    }
+      @keyframes pageRiseIn {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
 </style>
