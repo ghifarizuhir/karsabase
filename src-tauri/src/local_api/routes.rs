@@ -198,7 +198,13 @@ fn parse_optional_properties(
 
 pub(super) enum RouteResponse {
     Json(u16, &'static str, Value),
-    Text(u16, &'static str, &'static str, String, Vec<(&'static str, String)>),
+    Text(
+        u16,
+        &'static str,
+        &'static str,
+        String,
+        Vec<(&'static str, String)>,
+    ),
 }
 
 fn sanitize_header_value(raw: &str) -> String {
@@ -231,11 +237,9 @@ fn parse_doc_options(req: &HttpRequest) -> DocumentPayloadOptions {
 }
 
 fn wants_markdown_response(req: &HttpRequest) -> bool {
-    if req
-        .query
-        .get("format")
-        .is_some_and(|f| f.trim().eq_ignore_ascii_case("markdown") || f.trim().eq_ignore_ascii_case("md"))
-    {
+    if req.query.get("format").is_some_and(|f| {
+        f.trim().eq_ignore_ascii_case("markdown") || f.trim().eq_ignore_ascii_case("md")
+    }) {
         return true;
     }
     req.headers
@@ -304,8 +308,7 @@ pub(super) fn route_authenticated(
         ("GET", ["v1", "objects", object_id]) => {
             if wants_markdown_response(req) {
                 let (meta, markdown, file_hash, file_path) =
-                    get_document_raw_markdown(conn, Some(access), object_id)
-                        .map_err(map_op_err)?;
+                    get_document_raw_markdown(conn, Some(access), object_id).map_err(map_op_err)?;
                 let mut headers = vec![
                     ("X-Karsabase-Object-Id", meta.id),
                     ("X-Karsabase-Title", sanitize_header_value(&meta.title)),
@@ -369,7 +372,11 @@ pub(super) fn route_authenticated(
                 "local-api-data-changed",
                 json!({ "space_id": space_id, "object_id": object_id }),
             );
-            Ok(RouteResponse::Json(201, "Created", json!({ "object": object_val })))
+            Ok(RouteResponse::Json(
+                201,
+                "Created",
+                json!({ "object": object_val }),
+            ))
         }
         ("POST", ["v1", "spaces", space_id, "boards"]) => {
             let body = parse_json_body(req)?;
@@ -400,60 +407,90 @@ pub(super) fn route_authenticated(
                 "local-api-data-changed",
                 json!({ "space_id": space_id, "object_id": object_id }),
             );
-            Ok(RouteResponse::Json(201, "Created", json!({ "object": object_val })))
+            Ok(RouteResponse::Json(
+                201,
+                "Created",
+                json!({ "object": object_val }),
+            ))
         }
         ("PATCH", ["v1", "objects", object_id]) => {
-            let (title, folder_path, markdown, edits, append_markdown, type_key, properties, expected_hash) =
-                if is_markdown_content_type(req) {
-                    let expected = req
-                        .headers
-                        .get("if-match")
-                        .map(|h| h.trim().trim_matches('"').to_string())
-                        .filter(|s| !s.is_empty());
-                    (None, None, Some(req.body.clone()), None, None, None, None, expected)
-                } else {
-                    let body = parse_json_body(req)?;
-                    let title = body.get("title").and_then(|v| v.as_str()).map(String::from);
-                    let folder_path = body
-                        .get("folder_path")
-                        .and_then(|v| v.as_str())
-                        .map(String::from);
-                    let markdown = body
-                        .get("markdown")
-                        .and_then(|v| v.as_str())
-                        .map(String::from);
-                    let edits: Option<Vec<TextEdit>> = match body.get("edits") {
-                        None | Some(Value::Null) => None,
-                        Some(val) => Some(serde_json::from_value(val.clone()).map_err(|e| {
-                            RouteError::new(
-                                400,
-                                "Bad Request",
-                                "invalid_edits",
-                                format!("invalid 'edits' array: {}", e),
-                            )
-                        })?),
-                    };
-                    let append_markdown = body
-                        .get("append_markdown")
-                        .and_then(|v| v.as_str())
-                        .map(String::from);
-                    let type_key = body
-                        .get("type_key")
-                        .and_then(|v| v.as_str())
-                        .map(String::from);
-                    let properties = parse_optional_properties(&body)?;
-                    let expected_hash = body
-                        .get("expected_hash")
-                        .and_then(|v| v.as_str())
-                        .map(String::from)
-                        .or_else(|| {
-                            req.headers
-                                .get("if-match")
-                                .map(|h| h.trim().trim_matches('"').to_string())
-                                .filter(|s| !s.is_empty())
-                        });
-                    (title, folder_path, markdown, edits, append_markdown, type_key, properties, expected_hash)
+            let (
+                title,
+                folder_path,
+                markdown,
+                edits,
+                append_markdown,
+                type_key,
+                properties,
+                expected_hash,
+            ) = if is_markdown_content_type(req) {
+                let expected = req
+                    .headers
+                    .get("if-match")
+                    .map(|h| h.trim().trim_matches('"').to_string())
+                    .filter(|s| !s.is_empty());
+                (
+                    None,
+                    None,
+                    Some(req.body.clone()),
+                    None,
+                    None,
+                    None,
+                    None,
+                    expected,
+                )
+            } else {
+                let body = parse_json_body(req)?;
+                let title = body.get("title").and_then(|v| v.as_str()).map(String::from);
+                let folder_path = body
+                    .get("folder_path")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                let markdown = body
+                    .get("markdown")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                let edits: Option<Vec<TextEdit>> = match body.get("edits") {
+                    None | Some(Value::Null) => None,
+                    Some(val) => Some(serde_json::from_value(val.clone()).map_err(|e| {
+                        RouteError::new(
+                            400,
+                            "Bad Request",
+                            "invalid_edits",
+                            format!("invalid 'edits' array: {}", e),
+                        )
+                    })?),
                 };
+                let append_markdown = body
+                    .get("append_markdown")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                let type_key = body
+                    .get("type_key")
+                    .and_then(|v| v.as_str())
+                    .map(String::from);
+                let properties = parse_optional_properties(&body)?;
+                let expected_hash = body
+                    .get("expected_hash")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+                    .or_else(|| {
+                        req.headers
+                            .get("if-match")
+                            .map(|h| h.trim().trim_matches('"').to_string())
+                            .filter(|s| !s.is_empty())
+                    });
+                (
+                    title,
+                    folder_path,
+                    markdown,
+                    edits,
+                    append_markdown,
+                    type_key,
+                    properties,
+                    expected_hash,
+                )
+            };
             if let Ok(meta) = lookup_object_meta(conn, object_id) {
                 let rel = if folder_path.is_some() {
                     None
@@ -483,7 +520,11 @@ pub(super) fn route_authenticated(
                 "local-api-data-changed",
                 json!({ "space_id": meta.space_id, "object_id": meta.id }),
             );
-            Ok(RouteResponse::Json(200, "OK", json!({ "object": object_val })))
+            Ok(RouteResponse::Json(
+                200,
+                "OK",
+                json!({ "object": object_val }),
+            ))
         }
         ("DELETE", ["v1", "objects", object_id]) => {
             if let Ok(meta) = lookup_object_meta(conn, object_id) {
@@ -494,7 +535,11 @@ pub(super) fn route_authenticated(
                 "local-api-data-changed",
                 json!({ "space_id": meta.space_id, "object_id": meta.id }),
             );
-            Ok(RouteResponse::Json(200, "OK", json!({ "deleted": meta.id, "id": meta.id })))
+            Ok(RouteResponse::Json(
+                200,
+                "OK",
+                json!({ "deleted": meta.id, "id": meta.id }),
+            ))
         }
         ("GET", ["v1", "boards", object_id]) => {
             let (_, payload) =
