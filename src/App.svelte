@@ -14,21 +14,10 @@
   import { pushToast, disposeToasts } from "$lib/stores/toasts.svelte";
   import { updateState, checkForAppUpdate, openUpdateReleaseUrl } from "$lib/stores/updateState.svelte";
   import { WorkspaceStore } from "$lib/stores/workspace.svelte";
+  import { SyncController } from "$lib/stores/sync.svelte";
   import AppOverlays from "$lib/features/workspace/AppOverlays.svelte";
   import {
-    checkObjectDiskStatus,
-    getDbDataVersion,
-    getObjectDetail,
-    listenLocalApiDataChanged,
-    listenPairingRequested,
-    listenVaultFsChanged,
-    loadWorkspaceSnapshot,
     parsePropertyValue,
-    reloadObjectFromDisk,
-    saveObjectBlocks,
-    syncLinkedSpace,
-    unwatchLinkedSpace,
-    watchLinkedSpace,
     typeColorForKey,
     type PendingPairingView,
   } from "$lib/workspace";
@@ -108,58 +97,9 @@
       activeHeadingId = null;
     }
   });
-  let queuedWatcherSync = false;
-  let unlistenVaultFs: (() => void) | null = null;
-  let unlistenPairingReq: (() => void) | null = null;
-  let unlistenLocalApiData: (() => void) | null = null;
-  let watchedSpaceId: string | null = null;
   let confirmDelete = $state(false);
 
-  $effect(() => {
-    const spaceId = workspace.snapshot?.active_space_id ?? null;
-    const isFolder = workspace.activeSpace?.source_kind === "folder";
-    if (!spaceId || !isFolder) {
-      if (watchedSpaceId !== null) {
-        watchedSpaceId = null;
-        void unwatchLinkedSpace().catch(() => {});
-      }
-      return;
-    }
-    if (watchedSpaceId === spaceId) return;
-    watchedSpaceId = spaceId;
-    void watchLinkedSpace(spaceId).catch(() => {
-      watchedSpaceId = null;
-    });
-  });
-
   let boardViewRef = $state<{ flush: () => Promise<void>; isDirty: () => boolean; reload: () => Promise<void> } | null>(null);
-
-  const activeHeader = $derived.by(() => {
-    if (workspace.viewMode.kind === "collection") {
-      return {
-        title: workspace.activeCollectionType
-          ? `${workspace.activeCollectionType.name}s`
-          : "All Objects",
-        emoji: null as string | null,
-        iconName: iconNameForTypeKey(workspace.activeCollectionType?.key),
-        iconColor: typeColorForKey(workspace.activeCollectionType?.key),
-      };
-    }
-    if (workspace.selectedObject) {
-      return {
-        title: workspace.titleDraft || "Untitled",
-        emoji: null as string | null,
-        iconName: iconNameForTypeKey(workspace.selectedType?.key),
-        iconColor: typeColorForKey(workspace.selectedType?.key),
-      };
-    }
-    return {
-      title: "",
-      emoji: null as string | null,
-      iconName: null,
-      iconColor: "var(--text-secondary)",
-    };
-  });
 
   const inlineMetaPills = $derived.by(() => {
     if (!workspace.activeObjectDetail || !workspace.snapshot) return [] as string[];
@@ -227,161 +167,22 @@
     }
   }
 
-  async function handleSyncActiveSpace() {
-    if (!workspace.snapshot || !workspace.isLinkedSpace || workspace.isSyncingSpace) return;
-    workspace.isSyncingSpace = true;
-    workspace.errorBanner = null;
-    try {
-      if (!workspace.diskConflict) {
-        await flushPendingEdits();
+  const sync = new SyncController(workspace, {
+    flushPendingEdits: () => flushPendingEdits(),
+    isBlockDirty: () => Boolean(blockEditorRef?.isDirty?.()),
+    discardBlockPending: () => blockEditorRef?.discardPending?.(),
+    isBoardDirty: () => Boolean(boardViewRef?.isDirty?.()),
+    reloadBoard: async () => {
+      await boardViewRef?.reload?.();
+    },
+    onPairingRequested: (pairing) => {
+      if (!showSettingsModal) {
+        incomingPairing = pairing;
       }
-      const res = await syncLinkedSpace(workspace.snapshot.active_space_id);
-      const updatedSnap = await loadWorkspaceSnapshot(workspace.snapshot.active_space_id);
-      workspace.snapshot = updatedSnap;
-      if (workspace.selectedObjectId && updatedSnap.objects.some((o) => o.id === workspace.selectedObjectId)) {
-        const fresh = await getObjectDetail(workspace.selectedObjectId);
-        workspace.activeObjectDetail = fresh;
-        workspace.titleDraft = fresh.object.title;
-        workspace.diskConflict = null;
-      } else if (workspace.selectedObjectId) {
-        workspace.diskConflict = null;
-        await workspace.selectObject(updatedSnap.objects[0]?.id ?? null, false);
-      }
-      const changes = res.added + res.updated + res.removed;
-      const msg =
-        changes === 0
-          ? "Folder is up to date"
-          : `Synced folder (+${res.added} · ~${res.updated} · -${res.removed})`;
-      pushToast(msg, { tone: changes === 0 ? "default" : "success", durationMs: 3200 });
-    } catch (err) {
-      workspace.showError(err);
-    } finally {
-      workspace.isSyncingSpace = false;
-    }
-  }
+    },
+  });
 
-  async function handleReloadFromDisk() {
-    if (!workspace.diskConflict) return;
-    const targetId = workspace.diskConflict.objectId;
-    workspace.errorBanner = null;
-    try {
-      blockEditorRef?.discardPending?.();
-      const fresh = await reloadObjectFromDisk(targetId);
-      if (workspace.selectedObjectId === targetId) {
-        workspace.activeObjectDetail = fresh;
-        workspace.titleDraft = fresh.object.title;
-      }
-      workspace.diskConflict = null;
-      pushToast("Reloaded latest file from disk", { tone: "success", durationMs: 2600 });
-    } catch (err) {
-      workspace.showError(err);
-    }
-  }
-
-  async function handleExternalVaultChange(spaceId: string) {
-    if (!workspace.snapshot || workspace.snapshot.active_space_id !== spaceId || !workspace.isLinkedSpace) return;
-    if (workspace.isSyncingSpace) {
-      queuedWatcherSync = true;
-      return;
-    }
-    workspace.isSyncingSpace = true;
-    try {
-      const openId = workspace.viewMode.kind === "object" ? workspace.selectedObjectId : null;
-      const res = await syncLinkedSpace(spaceId, openId);
-      const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (workspace.snapshot?.active_space_id !== spaceId) return;
-      workspace.snapshot = updatedSnap;
-
-      if (openId) {
-        const disk = await checkObjectDiskStatus(openId).catch(() => null);
-        if (workspace.selectedObjectId === openId && disk) {
-          const isEditorDirty = Boolean(blockEditorRef?.isDirty?.());
-          if (disk.status === "modified") {
-            if (!isEditorDirty && !workspace.diskConflict) {
-              const fresh = await reloadObjectFromDisk(openId);
-              if (workspace.selectedObjectId === openId) {
-                workspace.activeObjectDetail = fresh;
-                workspace.titleDraft = fresh.object.title;
-              }
-              pushToast(`Updated "${fresh.object.title || "Untitled"}" from disk`, {
-                durationMs: 2600,
-              });
-            } else {
-              workspace.diskConflict = {
-                objectId: openId,
-                kind: isEditorDirty ? "conflict" : "modified",
-                message: isEditorDirty
-                  ? "This file changed on disk while you have unsaved edits."
-                  : "This file changed on disk outside karsabase.",
-                pendingBlocks: workspace.diskConflict?.pendingBlocks,
-              };
-            }
-          } else if (disk.status === "missing") {
-            if (isEditorDirty || workspace.diskConflict) {
-              workspace.diskConflict = {
-                objectId: openId,
-                kind: "modified",
-                message: "This file was removed or moved on disk.",
-                pendingBlocks: workspace.diskConflict?.pendingBlocks,
-              };
-            } else {
-              await syncLinkedSpace(spaceId, null);
-              const cleanSnap = await loadWorkspaceSnapshot(spaceId);
-              if (workspace.snapshot?.active_space_id === spaceId) {
-                workspace.snapshot = cleanSnap;
-                workspace.diskConflict = null;
-                await workspace.selectObject(cleanSnap.objects[0]?.id ?? null, false);
-                pushToast("Open file was removed on disk", { durationMs: 3000 });
-              }
-            }
-          }
-        }
-      } else if (workspace.viewMode.kind === "collection") {
-        await workspace.loadCollectionData(workspace.viewMode.typeId);
-      }
-
-      const delta = res.added + res.updated + res.removed;
-      if (delta > 0 && !openId) {
-        pushToast(`Synced (+${res.added} · ~${res.updated} · -${res.removed})`, {
-          durationMs: 2600,
-        });
-      }
-    } catch {
-      // avoid spamming modal errors for transient background watcher ticks
-    } finally {
-      workspace.isSyncingSpace = false;
-      if (queuedWatcherSync) {
-        queuedWatcherSync = false;
-        void handleExternalVaultChange(spaceId);
-      }
-    }
-  }
-
-  async function handleOverwriteDisk() {
-    if (!workspace.diskConflict?.pendingBlocks) return;
-    const targetId = workspace.diskConflict.objectId;
-    const blocksToWrite = workspace.diskConflict.pendingBlocks;
-    workspace.errorBanner = null;
-    workspace.beginSaving();
-    let ok = false;
-    try {
-      const saved = await saveObjectBlocks({
-        object_id: targetId,
-        blocks: blocksToWrite,
-        force_overwrite: true,
-      });
-      ok = true;
-      if (workspace.activeObjectDetail?.object.id === targetId) {
-        workspace.activeObjectDetail = { ...workspace.activeObjectDetail, blocks: saved };
-      }
-      workspace.diskConflict = null;
-      pushToast("Overwrote file on disk with your version", { tone: "success", durationMs: 2600 });
-    } catch (err) {
-      workspace.showError(err);
-    } finally {
-      workspace.finishSaving(ok);
-    }
-  }
+  $effect(() => sync.watchActiveSpace());
 
   async function handleCopyRelativePathById(objectId: string) {
     const rel = workspace.snapshot?.objects.find((o) => o.id === objectId)?.file_rel_path;
@@ -441,101 +242,8 @@
     void initSettings();
     void checkForAppUpdate();
     void workspace.refreshSnapshot().catch((err) => workspace.showError(err));
-    void listenVaultFsChanged((payload) => {
-      void handleExternalVaultChange(payload.space_id);
-    }).then((unlisten) => {
-      unlistenVaultFs = unlisten;
-    });
-    void listenPairingRequested((pairing) => {
-      if (!showSettingsModal) {
-        incomingPairing = pairing;
-      }
-    }).then((unlisten) => {
-      unlistenPairingReq = unlisten;
-    });
-    void listenLocalApiDataChanged((payload) => {
-      void handleLocalApiDataChange(payload.space_id, payload.object_id);
-    }).then((unlisten) => {
-      unlistenLocalApiData = unlisten;
-    });
-    startDbVersionPolling();
+    sync.start();
   });
-
-  let lastDbDataVersion: number | null = null;
-  let dbVersionPollTimer: ReturnType<typeof setInterval> | null = null;
-
-  function startDbVersionPolling() {
-    if (dbVersionPollTimer) return;
-    void getDbDataVersion()
-      .then((v) => {
-        if (v !== null) lastDbDataVersion = v;
-      })
-      .catch(() => {});
-    dbVersionPollTimer = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      void pollDbDataVersion();
-    }, 4000);
-  }
-
-  async function pollDbDataVersion() {
-    try {
-      const next = await getDbDataVersion();
-      if (next === null) return;
-      if (lastDbDataVersion === null) {
-        lastDbDataVersion = next;
-        return;
-      }
-      if (next === lastDbDataVersion) return;
-      lastDbDataVersion = next;
-      const spaceId = workspace.snapshot?.active_space_id;
-      if (!spaceId) return;
-      const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (workspace.snapshot?.active_space_id !== spaceId) return;
-      workspace.snapshot = updatedSnap;
-      if (workspace.viewMode.kind === "object" && workspace.selectedObjectId) {
-        if (workspace.isBoardObject) {
-          if (!boardViewRef?.isDirty?.()) {
-            await boardViewRef?.reload?.();
-          }
-        } else if (!blockEditorRef?.isDirty?.()) {
-          const fresh = await getObjectDetail(workspace.selectedObjectId).catch(() => null);
-          if (fresh && workspace.selectedObjectId === fresh.object.id) {
-            workspace.activeObjectDetail = fresh;
-            workspace.titleDraft = fresh.object.title;
-          }
-        }
-      }
-    } catch {
-      // Ignore transient polling errors.
-    }
-  }
-
-  async function handleLocalApiDataChange(spaceId: string, objectId: string) {
-    if (!workspace.snapshot || workspace.snapshot.active_space_id !== spaceId) return;
-    try {
-      const updatedSnap = await loadWorkspaceSnapshot(spaceId);
-      if (workspace.snapshot?.active_space_id !== spaceId) return;
-      workspace.snapshot = updatedSnap;
-      if (workspace.viewMode.kind === "object" && workspace.selectedObjectId === objectId) {
-        if (workspace.isBoardObject) {
-          if (!boardViewRef?.isDirty?.()) {
-            await boardViewRef?.reload?.();
-          }
-        } else {
-          const isEditorDirty = Boolean(blockEditorRef?.isDirty?.());
-          if (!isEditorDirty) {
-            const fresh = await getObjectDetail(objectId).catch(() => null);
-            if (fresh && workspace.selectedObjectId === objectId) {
-              workspace.activeObjectDetail = fresh;
-              workspace.titleDraft = fresh.object.title;
-            }
-          }
-        }
-      }
-    } catch {
-      // Ignore transient refresh errors while editing.
-    }
-  }
 
   function openSettingsToTab(tab: SettingsTab) {
     settingsInitialTab = tab;
@@ -549,20 +257,7 @@
     if (typeof window !== "undefined") {
       window.removeEventListener("keydown", handleGlobalKeydown);
     }
-    unlistenVaultFs?.();
-    unlistenVaultFs = null;
-    unlistenPairingReq?.();
-    unlistenPairingReq = null;
-    unlistenLocalApiData?.();
-    unlistenLocalApiData = null;
-    if (dbVersionPollTimer) {
-      clearInterval(dbVersionPollTimer);
-      dbVersionPollTimer = null;
-    }
-    if (watchedSpaceId !== null) {
-      watchedSpaceId = null;
-      void unwatchLinkedSpace().catch(() => {});
-    }
+    sync.dispose();
     workspace.dispose();
     disposeToasts();
   });
@@ -664,7 +359,7 @@
         selectedObjectId={workspace.viewMode.kind === "object" ? workspace.selectedObjectId : null}
         isLinkedSpace={workspace.isLinkedSpace}
         isSyncingSpace={workspace.isSyncingSpace}
-        onSyncSpace={handleSyncActiveSpace}
+        onSyncSpace={() => sync.handleSyncActiveSpace()}
         availableUpdateVersion={updateState.available?.available
           ? updateState.available.latest_version
           : null}
@@ -722,11 +417,11 @@
       <div class="conflict-banner">
         <span class="conflict-msg">{workspace.diskConflict.message}</span>
         <div class="conflict-actions">
-          <button type="button" class="conflict-btn primary" onclick={handleReloadFromDisk}>
+          <button type="button" class="conflict-btn primary" onclick={() => sync.handleReloadFromDisk()}>
             Reload from disk
           </button>
           {#if workspace.diskConflict.kind === "conflict" && workspace.diskConflict.pendingBlocks}
-            <button type="button" class="conflict-btn warn" onclick={handleOverwriteDisk}>
+            <button type="button" class="conflict-btn warn" onclick={() => sync.handleOverwriteDisk()}>
               Overwrite disk
             </button>
           {/if}
