@@ -62,6 +62,7 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             icon TEXT NOT NULL DEFAULT 'layers',
             source_kind TEXT NOT NULL DEFAULT 'db',
             root_path TEXT,
+            repo_root TEXT,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL
         );
@@ -179,8 +180,38 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             expires_at        INTEGER,
             last_used_at      INTEGER,
             revoked_at        INTEGER,
-            created_at        INTEGER NOT NULL
+            created_at        INTEGER NOT NULL,
+            is_ephemeral      INTEGER NOT NULL DEFAULT 0
         );
+
+        CREATE TABLE IF NOT EXISTS agent_runs (
+            id                  TEXT PRIMARY KEY,
+            space_id            TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+            mode                TEXT NOT NULL,
+            target_object_id    TEXT REFERENCES objects(id) ON DELETE SET NULL,
+            adapter             TEXT NOT NULL,
+            model               TEXT,
+            external_session_id TEXT,
+            status              TEXT NOT NULL,
+            prompt_summary      TEXT NOT NULL DEFAULT '',
+            error_message       TEXT,
+            started_at          INTEGER NOT NULL,
+            finished_at         INTEGER
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_agent_runs_space_started
+            ON agent_runs(space_id, started_at DESC);
+
+        CREATE TABLE IF NOT EXISTS agent_run_events (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id       TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+            ts           INTEGER NOT NULL,
+            kind         TEXT NOT NULL,
+            payload_json TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_agent_run_events_run
+            ON agent_run_events(run_id, id ASC);
 
         CREATE TABLE IF NOT EXISTS audit_log (
             id          TEXT PRIMARY KEY,
@@ -230,6 +261,12 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
     )?;
     ensure_column_exists(
         conn,
+        "spaces",
+        "repo_root",
+        "ALTER TABLE spaces ADD COLUMN repo_root TEXT",
+    )?;
+    ensure_column_exists(
+        conn,
         "objects",
         "folder_path",
         "ALTER TABLE objects ADD COLUMN folder_path TEXT NOT NULL DEFAULT ''",
@@ -263,6 +300,12 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         "boards",
         "viewport_json",
         "ALTER TABLE boards ADD COLUMN viewport_json TEXT NOT NULL DEFAULT ''",
+    )?;
+    ensure_column_exists(
+        conn,
+        "api_keys",
+        "is_ephemeral",
+        "ALTER TABLE api_keys ADD COLUMN is_ephemeral INTEGER NOT NULL DEFAULT 0",
     )?;
     drop_column_if_exists(conn, "objects", "cover")?;
 

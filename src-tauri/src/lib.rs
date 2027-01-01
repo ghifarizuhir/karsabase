@@ -1,4 +1,5 @@
 pub mod agent_ops;
+pub mod agent_runner;
 pub mod auth;
 pub mod board_ops;
 pub mod commands;
@@ -9,23 +10,28 @@ pub mod update_check;
 pub mod vault;
 pub mod watcher;
 
-use crate::db::{get_setting, open_and_init, resolve_db_path};
+use crate::agent_runner::AgentRunnerState;
+use crate::auth::revoke_all_ephemeral_keys;
+use crate::db::{get_setting, open_and_init, recover_interrupted_runs, resolve_db_path};
 use crate::local_api::{LocalApiState, DEFAULT_LOCAL_API_PORT};
 use crate::state::{AppDataDirState, DbState};
 use crate::watcher::WatcherState;
 use commands::*;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let app_data = app.path().app_data_dir().ok();
             let db_path = resolve_db_path(app_data.as_deref());
             let conn = open_and_init(&db_path)?;
+            let _ = recover_interrupted_runs(&conn);
+            let _ = revoke_all_ephemeral_keys(&conn);
+
             let auto_enable = get_setting(&conn, "local_api_enabled")
                 .ok()
                 .flatten()
@@ -46,6 +52,10 @@ pub fn run() {
             });
             app.manage(AppDataDirState(data_dir));
             app.manage(WatcherState::default());
+
+            let runner_state = AgentRunnerState::default();
+            runner_state.set_db_path(db_path.clone());
+            app.manage(runner_state);
 
             let local_api_state = LocalApiState::default();
             local_api_state.set_db_path(db_path);
@@ -115,7 +125,26 @@ pub fn run() {
             list_pending_pairings_cmd,
             approve_pairing_cmd,
             reject_pairing_cmd,
+            detect_agent_adapters_cmd,
+            list_agent_models_cmd,
+            start_agent_run_cmd,
+            reply_agent_run_cmd,
+            cancel_agent_run_cmd,
+            list_agent_runs_cmd,
+            get_agent_run_events_cmd,
+            get_repo_git_diff_stat_cmd,
+            list_agent_secrets_cmd,
+            set_agent_secret_cmd,
+            delete_agent_secret_cmd,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running karsabase");
+        .build(tauri::generate_context!())
+        .expect("error while building karsabase");
+
+    app.run(|app_handle, event| {
+        if matches!(event, RunEvent::Exit) {
+            if let Some(runner) = app_handle.try_state::<AgentRunnerState>() {
+                runner.shutdown_all();
+            }
+        }
+    });
 }

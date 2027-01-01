@@ -51,6 +51,7 @@ export async function previewCreateSpace(input: CreateSpaceInput): Promise<Space
     icon: input.icon?.trim() || "",
     source_kind: "db",
     root_path: null,
+    repo_root: null,
     created_at: now,
     updated_at: now,
   };

@@ -1,3 +1,4 @@
+mod agent_runner;
 mod api_keys;
 mod attachments;
 mod audit;
@@ -11,6 +12,7 @@ mod spaces;
 mod update;
 mod views;
 
+pub use agent_runner::*;
 pub use api_keys::*;
 pub use attachments::*;
 pub use audit::*;

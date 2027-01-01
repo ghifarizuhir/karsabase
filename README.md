@@ -1,20 +1,22 @@
 # karsabase
 
-**Local-first, object-based knowledge workspace** — built with **Tauri v2**, **Svelte 5**, and **SQLite**.
+**Local-first Project Blueprint Cockpit for AI-assisted solo builders** — built with **Tauri v2**, **Svelte 5**, and **SQLite**.
 
-Combine structured objects and views, Markdown documents, infinite freehand boards, Mermaid diagrams, and scoped AI agent access in one fast desktop app where your files stay on disk.
+Turn rough app ideas into visual architecture boards, Feature Specs, ADRs, and a phased Task roadmap — stored as Git-friendly files inside `.karsabase/` and executed step by step with your own local coding agents (**Antigravity CLI**, **OpenCode**, **Claude Code**, **Codex CLI**).
 
 > **Demo workspace:** see [`samples/launch-demo/`](samples/launch-demo/) for the workspace used in screenshots and walkthroughs.
 
 ## Features
 
-- **Linked Folder Spaces (no lock-in)** — Point karsabase at any local folder. Documents are plain `.md` files (with frontmatter preserved verbatim) and boards are Git-friendly `.kboard.json` files. SQLite is a fast, rebuildable index.
-- **Structured objects & views** — Define object types with custom properties and backlinks, then switch seamlessly between **Table**, **Kanban**, **List**, and **Gallery** views.
-- **Documents & Mermaid diagrams** — Block-based editor with inline image blocks (drag-and-drop, paste, `/image`), built-in Mermaid rendering (sanitized via DOMPurify), and 16-language syntax-highlighted code blocks.
-- **Infinite boards** — Freehand drawing, shapes, and diagrams saved as canonical JSON (viewport state kept separately in SQLite to avoid noisy diffs).
-- **Safe AI agent access (default off)** — Connect agents through the local HTTP API (`127.0.0.1:31019`) with per-space `read`/`read_write` API keys, pairing approval, rate limits, and audit logs. Manage keys and pairing in **Settings → AI & Integrations**; review activity in **Settings → Audit log**.
-- **Local-first & offline** — No cloud account required. Strict CSP and minimal Tauri capabilities.
-- **Update notifications** — On launch (at most once every 24 hours) karsabase checks the latest GitHub Release and shows an **Update available** button at the bottom of the sidebar when a newer version exists. The button opens the release page for a manual download; updates are never installed automatically.
+- **Project Repo Spaces (`.karsabase/`, no lock-in)** — Open any project repo to store blueprints inside `<repo_root>/.karsabase/` (`specs/`, `tasks/`, `decisions/`, `boards/`), keeping root repo docs like `README.md` untouched. Two-way YAML frontmatter sync keeps `type`, `status`, `phase`, `priority`, and relative-path `relation` fields synced between Markdown files and SQLite/Kanban.
+- **Stage-Gated Vibecoding Flows** — Go from idea to code with explicit human review gates:
+  1. **Gate 1 · Kickstart Interview** — Describe your idea; your agent asks structured clarifying questions, writes a `Project Brief`, and draws an `Architecture Map` board.
+  2. **Gate 2 · Roadmap & Specs** — Adjust the visual board, then click **Generate Roadmap** to create ADRs, linked Feature Specs, and phased Tasks.
+  3. **Gate 3 · Scoped Task Build** — Click **▶ Run** on a `Ready` Kanban card to run your agent with strictly scoped context (Task + linked Spec + Accepted ADRs + Board summary), then review `git diff --stat` and **Approve → Done** or **Request Revision**.
+- **Built-in Agent Runner (BYO-Harness & Optional BYOK)** — Drives locally installed **Antigravity CLI (`agy`)**, **OpenCode (`opencode`)**, **Claude Code (`claude`)**, and **Codex CLI (`codex`)** with live event streaming, session resume, clean process-tree kill (`Job Object` / `killpg`), ephemeral single-space `krt_` keys, and optional owner-only BYOK keys (`agent_secrets.json`).
+- **Blueprint Objects & Multi-View Roadmap** — Canonical `Brief`, `Board`, `Spec`, `Task`, and `Decision` (ADR) types with `Roadmap Board`, `By Phase`, and `All Tasks` views.
+- **Documents, Mermaid & Git-Friendly Infinite Boards** — Block-based editor with inline images, Mermaid v13 rendering (sanitized via DOMPurify), syntax-highlighted code blocks, and infinite boards saved as canonical `.kboard.json` with automatic group layout & auto-grow.
+- **Safe Local HTTP API (default off)** — Loopback API (`127.0.0.1:31019`) with pairing, scoped `read`/`read_write` keys, rate limits, and audit log.
 
 ## Download
 

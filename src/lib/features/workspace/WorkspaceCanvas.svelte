@@ -6,18 +6,35 @@
   import BlockEditor from "$lib/features/editor/BlockEditor.svelte";
   import BoardView from "$lib/features/board/BoardView.svelte";
   import CollectionView from "$lib/features/collection/CollectionView.svelte";
+  import KickstartCard from "$lib/features/agent/KickstartCard.svelte";
+  import RunReviewBanner from "$lib/features/agent/RunReviewBanner.svelte";
   import { parsePropertyValue } from "$lib/domain/markdown";
   import { typeColorForKey } from "$lib/domain/catalog";
   import type { WorkspaceStore } from "$lib/stores/workspace.svelte";
   import type { SyncController } from "$lib/stores/sync.svelte";
+  import type { AgentRunStore } from "$lib/stores/agentRun.svelte";
 
   interface Props {
     workspace: WorkspaceStore;
     sync: SyncController;
+    agentRun: AgentRunStore;
     onOpenInspector: () => void;
+    onStartArchitect: (idea: string) => void | Promise<void>;
+    onRunTask: (taskId: string) => void | Promise<void>;
+    onRequestRevision: (taskId: string, feedback: string) => void | Promise<void>;
+    onOpenRunLog: (taskId: string) => void;
   }
 
-  let { workspace, sync, onOpenInspector }: Props = $props();
+  let {
+    workspace,
+    sync,
+    agentRun,
+    onOpenInspector,
+    onStartArchitect,
+    onRunTask,
+    onRequestRevision,
+    onOpenRunLog,
+  }: Props = $props();
 
   interface BlockEditorApi {
     flush: () => Promise<void>;
@@ -76,6 +93,21 @@
       pageHeadings = [];
       activeHeadingId = null;
     }
+  });
+
+  const activeSpaceId = $derived(workspace.snapshot?.active_space_id ?? "");
+  const activeAgentRun = $derived(activeSpaceId ? agentRun.activeRunForSpace(activeSpaceId) : null);
+  const statusPropDef = $derived(
+    workspace.snapshot?.property_defs.find((p) => p.key === "status") ?? null
+  );
+  const isTaskInReview = $derived.by(() => {
+    if (!workspace.activeObjectDetail || workspace.selectedType?.key !== "task" || !statusPropDef) {
+      return false;
+    }
+    const pv = workspace.activeObjectDetail.property_values.find(
+      (p) => p.property_id === statusPropDef.id
+    );
+    return parsePropertyValue(pv?.value_json) === "Review";
   });
 
   const inlineMetaPills = $derived.by(() => {
@@ -177,6 +209,9 @@
         onCreateObject={(typeId, initialProp) => workspace.handleCreateObject(typeId, initialProp)}
         onSaveView={(input) => workspace.handleSaveView(input)}
         onDeleteView={(viewId) => workspace.handleDeleteView(viewId)}
+        activeRunTargetId={activeAgentRun?.target_object_id ?? null}
+        isAgentBusy={Boolean(activeAgentRun)}
+        {onRunTask}
       />
     </div>
   {/key}
@@ -211,6 +246,21 @@
           {@const docTypeColor = typeColorForKey(workspace.selectedType?.key)}
           {#key workspace.activeObjectDetail.object.id}
             <div class="doc-fade">
+              {#if isTaskInReview && statusPropDef}
+                <RunReviewBanner
+                  spaceId={activeSpaceId}
+                  taskId={workspace.activeObjectDetail.object.id}
+                  isAgentBusy={Boolean(activeAgentRun)}
+                  onApproveDone={() =>
+                    workspace.handleSaveProperty(
+                      statusPropDef.id,
+                      JSON.stringify("Done")
+                    )}
+                  onRequestRevision={(feedback) =>
+                    onRequestRevision(workspace.activeObjectDetail!.object.id, feedback)}
+                  onOpenRunLog={() => onOpenRunLog(workspace.activeObjectDetail!.object.id)}
+                />
+              {/if}
               <div class="doc-header">
                 <div class="doc-meta-controls">
                   <span
@@ -282,12 +332,20 @@
             </div>
           {/key}
         {:else if workspace.snapshot && workspace.snapshot.objects.length === 0}
-          <div class="empty-canvas">
-            <h2>Workspace is empty</h2>
-            <p class="doc-placeholder">
-              Use the compose button in the sidebar to create your first Page, Note, Task, or Bookmark.
-            </p>
-          </div>
+          <KickstartCard
+            spaceId={activeSpaceId}
+            spaceName={workspace.activeSpace?.name ?? "Project"}
+            {agentRun}
+            {onStartArchitect}
+            onCreateBriefManually={() => {
+              const briefType =
+                workspace.snapshot?.object_types.find((t) => t.key === "brief") ??
+                workspace.snapshot?.object_types[0];
+              if (briefType) {
+                return workspace.handleCreateObject(briefType.id);
+              }
+            }}
+          />
         {:else}
           <p class="doc-placeholder">Loading workspace...</p>
         {/if}
@@ -462,12 +520,6 @@
     color: var(--text-muted);
     margin: 8px 0 0;
     font-size: 13px;
-  }
-
-  .empty-canvas h2 {
-    margin: 0 0 8px;
-    font-size: 20px;
-    font-weight: 600;
   }
 
   .collection-fade {

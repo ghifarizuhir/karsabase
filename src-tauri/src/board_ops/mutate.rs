@@ -4,8 +4,117 @@ use serde_json::Map;
 use serde_json::Value;
 use uuid::Uuid;
 
+pub const GROUP_DEFAULT_W: f64 = 340.0;
+pub const GROUP_DEFAULT_H: f64 = 240.0;
+pub const GROUP_GAP_X: f64 = 64.0;
+pub const GROUP_PAD_X: f64 = 24.0;
+pub const GROUP_PAD_BOTTOM: f64 = 24.0;
+pub const GROUP_HEADER_Y: f64 = 52.0;
+pub const GROUP_CHILD_GAP_Y: f64 = 18.0;
+
 pub fn next_z_index(elements: &Map<String, Value>) -> String {
-    format!("a{}", elements.len())
+    format!("b{:04}", elements.len())
+}
+
+pub fn next_group_z_index(elements: &Map<String, Value>) -> String {
+    format!("a{:04}", elements.len())
+}
+
+fn resolve_auto_group_position(
+    elements: &Map<String, Value>,
+    x: Option<f64>,
+    y: Option<f64>,
+) -> (f64, f64) {
+    if let (Some(gx), Some(gy)) = (x, y) {
+        return (gx, gy);
+    }
+    let mut max_right = AUTO_LAYOUT_START_X - GROUP_GAP_X;
+    let mut found_group = false;
+    for val in elements.values() {
+        let Some(obj) = val.as_object() else {
+            continue;
+        };
+        if obj.get("type").and_then(|v| v.as_str()) != Some("group") {
+            continue;
+        }
+        let gx = obj.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let gw = obj
+            .get("w")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(GROUP_DEFAULT_W);
+        max_right = max_right.max(gx + gw);
+        found_group = true;
+    }
+    let gx = x.unwrap_or(if found_group {
+        max_right + GROUP_GAP_X
+    } else {
+        AUTO_LAYOUT_START_X
+    });
+    let gy = y.unwrap_or(AUTO_LAYOUT_START_Y);
+    (gx, gy)
+}
+
+/// Computes position for a card/ref placed inside `group_id` (vertical stack with interior
+/// padding) and returns `(child_x, child_y)` along with required group size `(new_w, new_h)`.
+fn place_in_group_and_grow(
+    elements: &mut Map<String, Value>,
+    group_id: &str,
+    child_w: f64,
+    child_h: f64,
+) -> Result<(f64, f64), String> {
+    let (gx, gy, gw, gh) = {
+        let grp = elements
+            .get(group_id)
+            .and_then(|v| v.as_object())
+            .ok_or_else(|| format!("group '{}' not found on board", group_id))?;
+        if grp.get("type").and_then(|v| v.as_str()) != Some("group") {
+            return Err(format!("element '{}' is not a group", group_id));
+        }
+        (
+            grp.get("x")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(AUTO_LAYOUT_START_X),
+            grp.get("y")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(AUTO_LAYOUT_START_Y),
+            grp.get("w")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(GROUP_DEFAULT_W),
+            grp.get("h")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(GROUP_DEFAULT_H),
+        )
+    };
+
+    let mut max_child_bottom = gy + GROUP_HEADER_Y - GROUP_CHILD_GAP_Y;
+    for val in elements.values() {
+        let Some(obj) = val.as_object() else {
+            continue;
+        };
+        let kind = obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        if !matches!(kind, "card" | "object") {
+            continue;
+        }
+        let ex = obj.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let ey = obj.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let eh = obj.get("h").and_then(|v| v.as_f64()).unwrap_or(110.0);
+        let explicit_group = obj.get("groupId").and_then(|v| v.as_str()) == Some(group_id);
+        let geometrically_inside = ex >= gx && ex <= gx + gw && ey >= gy && ey <= gy + gh;
+        if explicit_group || geometrically_inside {
+            max_child_bottom = max_child_bottom.max(ey + eh);
+        }
+    }
+
+    let cx = gx + GROUP_PAD_X;
+    let cy = max_child_bottom + GROUP_CHILD_GAP_Y;
+    let needed_w = gw.max(child_w + GROUP_PAD_X * 2.0);
+    let needed_h = gh.max((cy + child_h + GROUP_PAD_BOTTOM) - gy);
+
+    if let Some(grp_mut) = elements.get_mut(group_id).and_then(|v| v.as_object_mut()) {
+        grp_mut.insert("w".to_string(), json!(needed_w));
+        grp_mut.insert("h".to_string(), json!(needed_h));
+    }
+    Ok((cx, cy))
 }
 
 pub fn gen_element_id(prefix: &str) -> String {
@@ -155,6 +264,7 @@ pub fn apply_board_ops(
             BoardMutationOp::AddCard {
                 id,
                 text,
+                group_id,
                 x,
                 y,
                 w,
@@ -165,9 +275,12 @@ pub fn apply_board_ops(
             } => {
                 let el_id = id.clone().unwrap_or_else(|| gen_element_id("card"));
                 let z = next_z_index(elements);
-                let cw = w.unwrap_or(240.0);
+                let cw = w.unwrap_or(280.0);
                 let ch = h.unwrap_or(110.0);
-                let (cx, cy) = resolve_auto_position(elements, *x, *y, cw, ch);
+                let (cx, cy) = match (group_id.as_deref(), *x, *y) {
+                    (Some(gid), None, None) => place_in_group_and_grow(elements, gid, cw, ch)?,
+                    _ => resolve_auto_position(elements, *x, *y, cw, ch),
+                };
                 let mut el = Map::new();
                 el.insert("id".to_string(), json!(el_id));
                 el.insert("type".to_string(), json!("card"));
@@ -177,6 +290,9 @@ pub fn apply_board_ops(
                 el.insert("w".to_string(), json!(cw));
                 el.insert("h".to_string(), json!(ch));
                 el.insert("text".to_string(), json!(text));
+                if let Some(gid) = group_id {
+                    el.insert("groupId".to_string(), json!(gid));
+                }
                 if let Some(v) = variant {
                     el.insert("variant".to_string(), json!(v));
                 }
@@ -199,15 +315,18 @@ pub fn apply_board_ops(
                 color,
             } => {
                 let el_id = id.clone().unwrap_or_else(|| gen_element_id("grp"));
-                let z = next_z_index(elements);
+                let z = next_group_z_index(elements);
+                let (gx, gy) = resolve_auto_group_position(elements, *x, *y);
+                let gw = w.unwrap_or(GROUP_DEFAULT_W);
+                let gh = h.unwrap_or(GROUP_DEFAULT_H);
                 let mut el = Map::new();
                 el.insert("id".to_string(), json!(el_id));
                 el.insert("type".to_string(), json!("group"));
                 el.insert("z".to_string(), json!(z));
-                el.insert("x".to_string(), json!(x));
-                el.insert("y".to_string(), json!(y));
-                el.insert("w".to_string(), json!(w));
-                el.insert("h".to_string(), json!(h));
+                el.insert("x".to_string(), json!(gx));
+                el.insert("y".to_string(), json!(gy));
+                el.insert("w".to_string(), json!(gw));
+                el.insert("h".to_string(), json!(gh));
                 el.insert("label".to_string(), json!(label));
                 if let Some(c) = color {
                     el.insert("color".to_string(), json!(c));
@@ -218,6 +337,7 @@ pub fn apply_board_ops(
             BoardMutationOp::AddRef {
                 id,
                 object_id,
+                group_id,
                 x,
                 y,
                 w,
@@ -227,8 +347,11 @@ pub fn apply_board_ops(
                 let el_id = id.clone().unwrap_or_else(|| gen_element_id("ref"));
                 let z = next_z_index(elements);
                 let rw = w.unwrap_or(280.0);
-                let rh = h.unwrap_or(180.0);
-                let (rx, ry) = resolve_auto_position(elements, *x, *y, rw, rh);
+                let rh = h.unwrap_or(140.0);
+                let (rx, ry) = match (group_id.as_deref(), *x, *y) {
+                    (Some(gid), None, None) => place_in_group_and_grow(elements, gid, rw, rh)?,
+                    _ => resolve_auto_position(elements, *x, *y, rw, rh),
+                };
                 let mut el = Map::new();
                 el.insert("id".to_string(), json!(el_id));
                 el.insert("type".to_string(), json!("object"));
@@ -238,6 +361,9 @@ pub fn apply_board_ops(
                 el.insert("w".to_string(), json!(rw));
                 el.insert("h".to_string(), json!(rh));
                 el.insert("objectId".to_string(), json!(object_id));
+                if let Some(gid) = group_id {
+                    el.insert("groupId".to_string(), json!(gid));
+                }
                 if let Some(c) = color {
                     el.insert("color".to_string(), json!(c));
                 }

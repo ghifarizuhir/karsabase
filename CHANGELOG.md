@@ -5,6 +5,18 @@ All notable changes to **karsabase** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-28
+
+### Added
+- **Project Blueprint Cockpit foundation (M1)**: separate `spaces.repo_root` vs `.karsabase/` blueprint directory (`specs/`, `tasks/`, `decisions/`, `boards/`); canonical `Brief`, `Board`, `Spec`, `Task`, and `Decision` (ADR) types with `Roadmap Board`, `By Phase`, and `All Tasks` views; sample project onboarding; two-way lossless YAML frontmatter ↔ SQLite sync (including portable relative-path `relation` fields); and `board_ops` left-to-right group auto-flow with `--group` child stacking and auto-grow.
+- **Built-in `agent_runner` core (M2)**: native Rust runner for locally installed **Antigravity CLI (`agy`)** and **OpenCode (`opencode`)** with Windows Job Object / Unix process-group kill guards, `CREATE_NO_WINDOW`, ephemeral single-space `krt_` API keys (`is_ephemeral = 1`, auto-revoked on drop and recovered on startup), NDJSON stream normalization, session resume, SQLite `agent_runs`/`agent_run_events` history, and unified 2-tab right drawer (`Properties` | `Agent Run`).
+- **3 Stage-Gated Vibecoding Flows (M3)**: deterministic Rust prompt compilers (`architect`, `roadmap`, `task_build`), interactive `karsabase-questions` cards with `waiting_input` status, `KickstartCard` empty state, **Generate Roadmap** button on boards, **▶ Run** button & live badge on `Ready` Kanban tasks, and `RunReviewBanner` with `get_repo_git_diff_stat_cmd` (`Approve → Done` / `Request Revision` / `Run Log`).
+- **Multi-Adapter & Secure BYOK Settings (M4)**: added **Claude Code (`claude`)** and **Codex CLI (`codex`)** adapters/normalizers, allowlisted owner-only `agent_secrets.json` store with masked previews and audit logging, default adapter & model override persistence, and **Settings → Agent Runner** tab.
+
+### Changed
+- Re-positioned `karsabase` from a general PKM workspace to a **Local-First Project Blueprint Cockpit** for AI-assisted solo builders.
+- Simplified **Add a new project** modal to **Open Project Repo** (`.karsabase/`) and **New Local Blueprint**.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

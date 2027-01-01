@@ -58,6 +58,18 @@
   --accent-blue: #3b82f6;
   --accent-violet: #a78bfa;
   --accent-green: #4ade80;
+  --status-info-fg: #93c5fd;
+  --status-info-bg: rgba(59, 130, 246, 0.14);
+  --status-info-border: rgba(59, 130, 246, 0.30);
+  --status-success-fg: #86efac;
+  --status-success-bg: rgba(74, 222, 128, 0.14);
+  --status-success-border: rgba(74, 222, 128, 0.30);
+  --status-warn-fg: #fde68a;
+  --status-warn-bg: rgba(251, 191, 36, 0.12);
+  --status-warn-border: rgba(251, 191, 36, 0.30);
+  --status-danger-fg: #fca5a5;
+  --status-danger-bg: rgba(248, 113, 113, 0.14);
+  --status-danger-border: rgba(248, 113, 113, 0.32);
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-panel: 14px;
@@ -129,6 +141,18 @@
   --accent-blue: #2563eb;
   --accent-violet: #7c3aed;
   --accent-green: #16a34a;
+  --status-info-fg: #1d4ed8;
+  --status-info-bg: rgba(37, 99, 235, 0.10);
+  --status-info-border: rgba(37, 99, 235, 0.24);
+  --status-success-fg: #15803d;
+  --status-success-bg: rgba(22, 163, 74, 0.10);
+  --status-success-border: rgba(22, 163, 74, 0.26);
+  --status-warn-fg: #b45309;
+  --status-warn-bg: rgba(217, 119, 6, 0.10);
+  --status-warn-border: rgba(217, 119, 6, 0.26);
+  --status-danger-fg: #b91c1c;
+  --status-danger-bg: rgba(220, 38, 38, 0.09);
+  --status-danger-border: rgba(220, 38, 38, 0.25);
 }
 
 *,
@@ -203,6 +227,18 @@ textarea:focus-visible {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
+}
+
+@keyframes agentPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

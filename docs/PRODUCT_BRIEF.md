@@ -7,15 +7,14 @@ Single source of truth for **`karsabase-web`** (landing page & public docs) and 
 ## 1. Identity & Positioning
 
 - **Name:** `karsabase` (lowercase wordmark)
-- **One-liner:** Local-first, object-based knowledge workspace built with Tauri v2, Svelte 5, and SQLite.
+- **One-liner:** Local-first Project Blueprint Cockpit for AI-assisted solo builders — built with Tauri v2, Svelte 5, and SQLite.
 - **Short tagline options:**
-  - *Your local-first knowledge workspace — built for humans and AI agents.*
-  - *Docs, boards, and databases as plain files — ready for AI agents.*
-  - *Local-first. Structured. AI-agent native.*
-  - *Your files on disk. Your AI agents, safely scoped.*
-- **Audience:** Developers, technical writers, researchers, indie builders, and teams who want Notion/Capacities-style structured objects + infinite boards without cloud lock-in, plus safe local AI agent workflows.
+  - *Visual blueprints & phased roadmaps for AI-assisted solo builders.*
+  - *Idea → Architecture Board → Roadmap → Code, right next to your repo.*
+  - *Local-first. Git-native `.karsabase/`. Powered by your own coding agents.*
+- **Audience:** Solo developers and indie builders using local AI coding agents (**Antigravity CLI**, **OpenCode**, **Claude Code**, **Codex CLI**) who want clear architecture, specs, and phased task execution before writing code.
 - **License:** Apache-2.0 (`Copyright 2026 Karsalabs`)
-- **Current Release:** `v0.2.0`
+- **Current Release:** `v0.3.0`
 
 ---
 

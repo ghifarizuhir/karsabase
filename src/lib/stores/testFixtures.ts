@@ -18,6 +18,7 @@ export function makeSpace(overrides: Partial<Space> = {}): Space {
     icon: "📁",
     source_kind: "db",
     root_path: null,
+    repo_root: null,
     created_at: 1,
     updated_at: 1,
     ...overrides,

@@ -59,10 +59,14 @@ pub fn update_object_cmd(
     watcher: tauri::State<'_, WatcherState>,
     input: UpdateObjectInput,
 ) -> Result<ObjectSummary, String> {
+    let conn = lock_conn(&state)?;
     if input.folder_path.is_some() {
         watcher.mark_self_write(None);
+    } else if input.title.is_some() || input.type_id.is_some() {
+        if let Some(rel) = get_object_file_rel_path(&conn, &input.id) {
+            watcher.mark_self_write(Some(&rel));
+        }
     }
-    let conn = lock_conn(&state)?;
     update_object(&conn, input).map_err(|err| err.to_string())
 }
 
@@ -91,9 +95,13 @@ pub fn delete_object_cmd(
 #[tauri::command]
 pub fn set_property_value_cmd(
     state: tauri::State<'_, DbState>,
+    watcher: tauri::State<'_, WatcherState>,
     input: SetPropertyValueInput,
 ) -> Result<PropertyValue, String> {
     let conn = lock_conn(&state)?;
+    if let Some(rel) = get_object_file_rel_path(&conn, &input.object_id) {
+        watcher.mark_self_write(Some(&rel));
+    }
     set_property_value(&conn, input).map_err(|err| err.to_string())
 }
 

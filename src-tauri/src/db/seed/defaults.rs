@@ -6,6 +6,30 @@ use rusqlite::Connection;
 use rusqlite::Result;
 use uuid::Uuid;
 
+fn type_id_by_key(conn: &Connection, space_id: &str, key: &str) -> Result<String> {
+    conn.query_row(
+        "SELECT id FROM object_types WHERE space_id = ?1 AND key = ?2 LIMIT 1",
+        params![space_id, key],
+        |row| row.get(0),
+    )
+}
+
+fn prop_id_by_key(conn: &Connection, space_id: &str, key: &str) -> Result<String> {
+    conn.query_row(
+        "SELECT id FROM property_defs WHERE space_id = ?1 AND key = ?2 LIMIT 1",
+        params![space_id, key],
+        |row| row.get(0),
+    )
+}
+
+fn set_seed_prop(conn: &Connection, object_id: &str, property_id: &str, val: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO property_values (object_id, property_id, value_json) VALUES (?1, ?2, ?3)",
+        params![object_id, property_id, val],
+    )?;
+    Ok(())
+}
+
 pub fn seed_defaults_if_empty(conn: &Connection) -> Result<()> {
     let space_count: i64 = conn.query_row("SELECT COUNT(*) FROM spaces", [], |row| row.get(0))?;
     if space_count > 0 {
@@ -16,315 +40,407 @@ pub fn seed_defaults_if_empty(conn: &Connection) -> Result<()> {
     let space_id = Uuid::new_v4().to_string();
 
     conn.execute(
-        "INSERT INTO spaces (id, name, icon, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![space_id, "Personal Space", "sparkles", now, now],
+        "INSERT INTO spaces (id, name, icon, source_kind, root_path, repo_root, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'db', NULL, NULL, ?4, ?5)",
+        params![space_id, "Sample Project", "sparkles", now, now],
     )?;
 
-    let page_type_id = seed_space_defaults(conn, &space_id)?;
+    let spec_type_id = seed_space_defaults(conn, &space_id)?;
+    let brief_type_id = type_id_by_key(conn, &space_id, "brief")?;
+    let board_type_id = type_id_by_key(conn, &space_id, "board")?;
+    let task_type_id = type_id_by_key(conn, &space_id, "task")?;
+    let decision_type_id = type_id_by_key(conn, &space_id, "decision")?;
 
-    // Create the Getting Started folder for onboarding guides.
-    conn.execute(
-        "INSERT OR IGNORE INTO folders (id, space_id, path, created_at) VALUES (?1, ?2, ?3, ?4)",
-        params![Uuid::new_v4().to_string(), space_id, "Getting Started", now],
-    )?;
+    let status_prop = prop_id_by_key(conn, &space_id, "status")?;
+    let phase_prop = prop_id_by_key(conn, &space_id, "phase")?;
+    let priority_prop = prop_id_by_key(conn, &space_id, "priority")?;
+    let spec_status_prop = prop_id_by_key(conn, &space_id, "spec_status")?;
+    let decision_status_prop = prop_id_by_key(conn, &space_id, "decision_status")?;
+    let spec_rel_prop = prop_id_by_key(conn, &space_id, "spec")?;
+    let depends_on_prop = prop_id_by_key(conn, &space_id, "depends_on")?;
+    let tags_prop = prop_id_by_key(conn, &space_id, "tags")?;
 
-    // 1. Welcome page at root so the workspace opens with immediate orientation.
-    seed_onboarding_doc(
+    // Standard Blueprint folders.
+    for folder in ["boards", "specs", "tasks", "decisions"] {
+        conn.execute(
+            "INSERT OR IGNORE INTO folders (id, space_id, path, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![Uuid::new_v4().to_string(), space_id, folder, now],
+        )?;
+    }
+
+    // 1. Project Brief (root)
+    let brief_id = seed_onboarding_doc(
         conn,
         &space_id,
-        &page_type_id,
-        "Welcome to karsabase",
+        &brief_type_id,
+        "Project Brief",
         "sparkles",
         "",
-        now,
+        now + 6,
         &[
             SeedBlock {
                 block_type: "paragraph",
-                text: "Local-first object workspace built with Tauri, Svelte 5, and SQLite. Everything stays on your computer — fast, private, and offline-ready.",
+                text: "A minimal solo-builder blueprint demonstrating how karsabase turns a rough app idea into a visual Architecture Map, focused Feature Specs, Decisions (ADRs), and a phased Task Roadmap.",
                 props_json: "{}",
             },
             SeedBlock {
                 block_type: "heading_2",
-                text: "What's inside the Getting Started folder",
+                text: "Problem & target user",
                 props_json: "{}",
             },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Editor & Rich Blocks — headings, checklists, tables, syntax-highlighted code, and live Mermaid diagrams.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Objects, Tasks & Views — organize Pages, Tasks, Bookmarks, and Boards with Tags plus Table, Kanban, List, and Gallery views.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Canvas Boards & Linked Folders — sketch freely on infinite boards or sync directly with local Markdown folders.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Shortcuts & Local API — move quickly with keyboard shortcuts and connect AI agents safely via the Local API or CLI.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "divider",
-                text: "",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "heading_2",
-                text: "Quick start checklist",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "todo",
-                text: "Open the Getting Started folder in the sidebar to explore each feature guide.",
-                props_json: r#"{"checked":false}"#,
-            },
-            SeedBlock {
-                block_type: "todo",
-                text: "Type / inside any editor line to open the slash command menu.",
-                props_json: r#"{"checked":false}"#,
-            },
-            SeedBlock {
-                block_type: "todo",
-                text: "Press Ctrl+K to jump between docs, commands, and actions.",
-                props_json: r#"{"checked":false}"#,
-            },
-            SeedBlock {
-                block_type: "todo",
-                text: "Archive or delete these starter docs whenever you are ready to build your own space.",
-                props_json: r#"{"checked":false}"#,
-            },
-        ],
-    )?;
-
-    // 2. Editor & Rich Blocks
-    seed_onboarding_doc(
-        conn,
-        &space_id,
-        &page_type_id,
-        "Editor & Rich Blocks",
-        "page",
-        "Getting Started",
-        now + 1,
-        &[
             SeedBlock {
                 block_type: "paragraph",
-                text: "karsabase uses a block-based editor that feels like plain text and exports cleanly to Markdown. Type / on any empty line to insert a block, or @ to mention another object.",
+                text: "Solo developers building with AI coding agents lose architectural clarity as the codebase grows. Specs drift, decisions get forgotten, and agents overwrite working code.",
                 props_json: "{}",
             },
             SeedBlock {
                 block_type: "heading_2",
-                text: "Formatting & structure",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Headings (H1–H3) automatically populate the heading outline.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Bullet lists, numbered lists, checklists, quotes, and dividers keep long notes scannable.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "quote",
-                text: "Tip: You can import existing .md files from the sidebar or export any document back to Markdown anytime.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "heading_2",
-                text: "Tables",
+                text: "MVP Scope vs Later",
                 props_json: "{}",
             },
             SeedBlock {
                 block_type: "table",
                 text: "",
-                props_json: r#"{"headers":["Block","How to insert","Best for"],"rows":[["Heading","/h1, /h2, /h3","Structuring sections"],["Checklist","/todo","Action items & steps"],["Code Block","/code","Snippets with highlighting"],["Mermaid","/mermaid","Flowcharts & diagrams"],["Table","/table","Structured comparisons"]]}"#,
+                props_json: r#"{"headers":["Area","MVP (In Scope)","Later"],"rows":[["Planning","Project Brief, Architecture Board, Specs, ADRs","Multi-repo portfolios"],["Execution","Single-task phased Kanban roadmap","Parallel git worktrees"],["Storage","Local-first Git-friendly .karsabase/ folder","Cloud sync"]]}"#,
             },
             SeedBlock {
-                block_type: "heading_2",
-                text: "Code & Mermaid diagrams",
+                block_type: "quote",
+                text: "Ready for your own app? Click the Spaces menu and choose Open Project Repo to initialize a .karsabase/ blueprint inside your Git repository.",
                 props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "code",
-                text: "const workspace = {\n  name: \"karsabase\",\n  storage: \"SQLite (local-first)\",\n  diagrams: \"Mermaid live preview\",\n};",
-                props_json: r#"{"language":"typescript","title":"example.ts"}"#,
-            },
-            SeedBlock {
-                block_type: "code",
-                text: "flowchart LR\n  A[Idea] --> B[Note / Page]\n  B --> C[Task]\n  B --> D[Canvas Board]\n  C --> E[Done]",
-                props_json: r#"{"language":"mermaid","title":"Workflow"}"#,
             },
         ],
     )?;
+    set_seed_prop(conn, &brief_id, &tags_prop, r#"["sample","mvp"]"#)?;
 
-    // 3. Objects, Tasks & Views
-    seed_onboarding_doc(
+    // 2. ADR-001 · Tech Stack
+    let adr_id = seed_onboarding_doc(
         conn,
         &space_id,
-        &page_type_id,
-        "Objects, Tasks & Views",
+        &decision_type_id,
+        "ADR-001 · Tech Stack",
         "layers",
-        "Getting Started",
-        now + 2,
+        "decisions",
+        now + 4,
         &[
             SeedBlock {
+                block_type: "heading_2",
+                text: "Decision",
+                props_json: "{}",
+            },
+            SeedBlock {
                 block_type: "paragraph",
-                text: "Every item in karsabase is an object with a type and optional properties. Instead of forcing everything into flat files, you can combine long-form docs with structured data.",
+                text: "Use a local-first architecture backed by plain Markdown (.md) and canonical board JSON (.kboard.json) files, with SQLite acting solely as a fast rebuildable index.",
                 props_json: "{}",
             },
             SeedBlock {
                 block_type: "heading_2",
-                text: "Built-in object types",
+                text: "Why this matters for AI coding agents",
                 props_json: "{}",
             },
             SeedBlock {
-                block_type: "table",
-                text: "",
-                props_json: r#"{"headers":["Type","Default Properties","Use Case"],"rows":[["Page","Tags","Docs, notes, guides, project specs"],["Task","Status, Priority, Due Date, Tags","Trackable work items"],["Bookmark","URL, Tags","Saved links & references"],["Board","Tags","Freeform canvas for diagrams & cards"]]}"#,
-            },
-            SeedBlock {
-                block_type: "heading_2",
-                text: "Collection views",
+                block_type: "bullet_list",
+                text: "Every Spec, ADR, and Task lives cleanly in Git alongside application code.",
                 props_json: "{}",
             },
             SeedBlock {
-                block_type: "numbered_list",
-                text: "Table View — inspect and edit properties side by side across all objects of a type.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "numbered_list",
-                text: "Kanban View — group Tasks by Status (Todo, In Progress, Done) and drag items between columns.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "numbered_list",
-                text: "List & Gallery Views — browse collections quickly with clean layouts.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "quote",
-                text: "Use the Inspector panel on the right to view or update any object's properties without leaving the editor.",
+                block_type: "bullet_list",
+                text: "Agents can read and update YAML frontmatter status without risking binary lock-in.",
                 props_json: "{}",
             },
         ],
     )?;
+    set_seed_prop(conn, &adr_id, &decision_status_prop, r#""Accepted""#)?;
+    set_seed_prop(conn, &adr_id, &tags_prop, r#"["architecture","storage"]"#)?;
 
-    // 4. Canvas Boards & Linked Folders
-    seed_onboarding_doc(
+    // 3. Spec · Core Workflow
+    let spec_id = seed_onboarding_doc(
         conn,
         &space_id,
-        &page_type_id,
-        "Canvas Boards & Linked Folders",
-        "board",
-        "Getting Started",
+        &spec_type_id,
+        "Spec · Core Workflow",
+        "page",
+        "specs",
+        now + 5,
+        &[
+            SeedBlock {
+                block_type: "paragraph",
+                text: "Defines the end-to-end flow from capturing a rough app idea to executing scoped tasks with an AI coding agent.",
+                props_json: "{}",
+            },
+            SeedBlock {
+                block_type: "heading_2",
+                text: "Flow diagram",
+                props_json: "{}",
+            },
+            SeedBlock {
+                block_type: "code",
+                text: "flowchart LR\n  A[Project Brief] --> B[Architecture Board]\n  B --> C[Feature Specs & ADRs]\n  C --> D[Phased Tasks]\n  D --> E[Review & Done]",
+                props_json: r#"{"language":"mermaid","title":"Blueprint Flow"}"#,
+            },
+            SeedBlock {
+                block_type: "heading_2",
+                text: "Acceptance criteria",
+                props_json: "{}",
+            },
+            SeedBlock {
+                block_type: "todo",
+                text: "Repo root and .karsabase/ blueprint folder are stored separately.",
+                props_json: r#"{"checked":true}"#,
+            },
+            SeedBlock {
+                block_type: "todo",
+                text: "Task status, phase, and relations stay synced two-way with YAML frontmatter.",
+                props_json: r#"{"checked":false}"#,
+            },
+            SeedBlock {
+                block_type: "todo",
+                text: "Architecture Board groups auto-layout cards cleanly without overlap.",
+                props_json: r#"{"checked":false}"#,
+            },
+        ],
+    )?;
+    set_seed_prop(conn, &spec_id, &spec_status_prop, r#""Approved""#)?;
+    set_seed_prop(conn, &spec_id, &phase_prop, r#""Phase 1 · Foundation""#)?;
+    set_seed_prop(conn, &spec_id, &tags_prop, r#"["workflow","mvp"]"#)?;
+
+    // 4. Three phased Tasks linked to the Spec
+    let task_1_id = seed_onboarding_doc(
+        conn,
+        &space_id,
+        &task_type_id,
+        "Initialize project repository & brief",
+        "task",
+        "tasks",
         now + 3,
         &[
             SeedBlock {
                 block_type: "paragraph",
-                text: "Need space to think visually or want your notes to stay directly on disk as Markdown files? karsabase supports both.",
+                text: "Define the core problem, target user, and MVP boundaries before writing application code.",
                 props_json: "{}",
             },
             SeedBlock {
-                block_type: "heading_2",
-                text: "Canvas Boards",
+                block_type: "todo",
+                text: "Write Project Brief with explicit out-of-scope list.",
+                props_json: r#"{"checked":true}"#,
+            },
+        ],
+    )?;
+    set_seed_prop(conn, &task_1_id, &status_prop, r#""Done""#)?;
+    set_seed_prop(conn, &task_1_id, &phase_prop, r#""Phase 1 · Foundation""#)?;
+    set_seed_prop(conn, &task_1_id, &priority_prop, r#""High""#)?;
+    set_seed_prop(
+        conn,
+        &task_1_id,
+        &spec_rel_prop,
+        &serde_json::json!(spec_id).to_string(),
+    )?;
+    set_seed_prop(conn, &task_1_id, &tags_prop, r#"["foundation"]"#)?;
+
+    let task_2_id = seed_onboarding_doc(
+        conn,
+        &space_id,
+        &task_type_id,
+        "Review Architecture Map & lock ADRs",
+        "task",
+        "tasks",
+        now + 2,
+        &[
+            SeedBlock {
+                block_type: "paragraph",
+                text: "Inspect the module groups on Architecture Map, remove unnecessary MVP complexity, and mark core ADRs as Accepted.",
                 props_json: "{}",
             },
             SeedBlock {
-                block_type: "bullet_list",
-                text: "Create a Board object to get an infinite zoomable canvas with a minimap.",
-                props_json: "{}",
+                block_type: "todo",
+                text: "Confirm module boundaries on the visual board.",
+                props_json: r#"{"checked":false}"#,
             },
             SeedBlock {
-                block_type: "bullet_list",
-                text: "Add Markdown cards, sketch freehand strokes with pen and eraser tools, and convert cards into Note objects.",
-                props_json: "{}",
+                block_type: "todo",
+                text: "Verify ADR-001 matches your stack preferences.",
+                props_json: r#"{"checked":false}"#,
             },
+        ],
+    )?;
+    set_seed_prop(conn, &task_2_id, &status_prop, r#""Ready""#)?;
+    set_seed_prop(conn, &task_2_id, &phase_prop, r#""Phase 1 · Foundation""#)?;
+    set_seed_prop(conn, &task_2_id, &priority_prop, r#""High""#)?;
+    set_seed_prop(
+        conn,
+        &task_2_id,
+        &spec_rel_prop,
+        &serde_json::json!(spec_id).to_string(),
+    )?;
+    set_seed_prop(
+        conn,
+        &task_2_id,
+        &depends_on_prop,
+        &serde_json::json!(task_1_id).to_string(),
+    )?;
+    set_seed_prop(conn, &task_2_id, &tags_prop, r#"["architecture"]"#)?;
+
+    let task_3_id = seed_onboarding_doc(
+        conn,
+        &space_id,
+        &task_type_id,
+        "Build core feature slice",
+        "task",
+        "tasks",
+        now + 1,
+        &[
             SeedBlock {
-                block_type: "bullet_list",
-                text: "Drag existing objects straight from the sidebar onto a board to link them visually.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "heading_2",
-                text: "Live Folder Spaces",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Open the Spaces menu to link any local folder as a live karsabase space.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "karsabase watches files on disk and alerts you before overwriting external edits.",
-                props_json: "{}",
-            },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "You can also copy Markdown files into the local SQLite database if you prefer an all-in-one vault.",
+                block_type: "paragraph",
+                text: "Implement the first vertical slice defined in Spec · Core Workflow and verify tests pass.",
                 props_json: "{}",
             },
         ],
     )?;
-
-    // 5. Shortcuts & Local API
-    seed_onboarding_doc(
+    set_seed_prop(conn, &task_3_id, &status_prop, r#""Backlog""#)?;
+    set_seed_prop(conn, &task_3_id, &phase_prop, r#""Phase 2 · Core MVP""#)?;
+    set_seed_prop(conn, &task_3_id, &priority_prop, r#""Medium""#)?;
+    set_seed_prop(
         conn,
-        &space_id,
-        &page_type_id,
-        "Shortcuts & Local API",
-        "keyboard",
-        "Getting Started",
-        now + 4,
-        &[
-            SeedBlock {
-                block_type: "paragraph",
-                text: "karsabase is designed for fast keyboard navigation and safe local-first integration with AI coding agents.",
-                props_json: "{}",
+        &task_3_id,
+        &spec_rel_prop,
+        &serde_json::json!(spec_id).to_string(),
+    )?;
+    set_seed_prop(
+        conn,
+        &task_3_id,
+        &depends_on_prop,
+        &serde_json::json!(task_2_id).to_string(),
+    )?;
+    set_seed_prop(conn, &task_3_id, &tags_prop, r#"["mvp"]"#)?;
+
+    // 5. Architecture Map Board with 3 clean groups + refs + connecting edges.
+    let board_id = Uuid::new_v4().to_string();
+    conn.execute(
+        "INSERT INTO objects (id, space_id, type_id, title, icon, folder_path, is_archived, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 'board', 'boards', 0, ?5, ?6)",
+        params![board_id, space_id, board_type_id, "Architecture Map", now + 4, now + 4],
+    )?;
+    let board_doc = serde_json::json!({
+        "v": 1,
+        "title": "Architecture Map",
+        "elements": {
+            "grp_vision": {
+                "id": "grp_vision",
+                "type": "group",
+                "z": "a0",
+                "x": 80,
+                "y": 80,
+                "w": 328,
+                "h": 270,
+                "label": "1 · Vision & Scope",
+                "color": "amber"
             },
-            SeedBlock {
-                block_type: "heading_2",
-                text: "Essential shortcuts",
-                props_json: "{}",
+            "grp_design": {
+                "id": "grp_design",
+                "type": "group",
+                "z": "a1",
+                "x": 472,
+                "y": 80,
+                "w": 328,
+                "h": 340,
+                "label": "2 · Specs & Decisions",
+                "color": "blue"
             },
-            SeedBlock {
-                block_type: "table",
-                text: "",
-                props_json: r#"{"headers":["Shortcut","Action"],"rows":[["Ctrl + K","Open Command Palette & global search"],["/ (in editor)","Open Slash Menu to insert blocks"],["@ (in editor)","Mention and link another object"],["Settings → Shortcuts","View the complete shortcut reference"]]}"#,
+            "grp_build": {
+                "id": "grp_build",
+                "type": "group",
+                "z": "a2",
+                "x": 864,
+                "y": 80,
+                "w": 328,
+                "h": 340,
+                "label": "3 · Phased Execution",
+                "color": "green"
             },
-            SeedBlock {
-                block_type: "heading_2",
-                text: "Local API & CLI",
-                props_json: "{}",
+            "ref_brief": {
+                "id": "ref_brief",
+                "type": "object",
+                "z": "a3",
+                "x": 104,
+                "y": 132,
+                "w": 280,
+                "h": 170,
+                "objectId": brief_id
             },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Open Settings → Local API to enable the loopback server, pair AI agents, and manage scoped API keys.",
-                props_json: "{}",
+            "ref_spec": {
+                "id": "ref_spec",
+                "type": "object",
+                "z": "a4",
+                "x": 496,
+                "y": 132,
+                "w": 280,
+                "h": 120,
+                "objectId": spec_id
             },
-            SeedBlock {
-                block_type: "bullet_list",
-                text: "Scoped API keys let you control exactly which spaces an AI agent can read or update.",
-                props_json: "{}",
+            "ref_adr": {
+                "id": "ref_adr",
+                "type": "object",
+                "z": "a5",
+                "x": 496,
+                "y": 270,
+                "w": 280,
+                "h": 120,
+                "objectId": adr_id
             },
-            SeedBlock {
-                block_type: "code",
-                text: "# Discover Local API endpoints (compact)\ncurl -s \"http://127.0.0.1:31019/v1?format=compact\"",
-                props_json: r#"{"language":"bash","title":"terminal","variant":"terminal"}"#,
+            "card_next": {
+                "id": "card_next",
+                "type": "card",
+                "z": "a6",
+                "x": 888,
+                "y": 132,
+                "w": 280,
+                "h": 110,
+                "text": "Phase 1 · Foundation\nLock brief, board & ADRs",
+                "color": "green"
             },
-            SeedBlock {
-                block_type: "quote",
-                text: "Your data stays on this computer. External agents only see what you explicitly approve.",
-                props_json: "{}",
+            "card_mvp": {
+                "id": "card_mvp",
+                "type": "card",
+                "z": "a7",
+                "x": 888,
+                "y": 260,
+                "w": 280,
+                "h": 110,
+                "text": "Phase 2 · Core MVP\nBuild vertical slices one task at a time",
+                "color": "violet"
             },
+            "edge_1": {
+                "id": "edge_1",
+                "type": "edge",
+                "z": "a8",
+                "fromId": "grp_vision",
+                "fromSide": "right",
+                "toId": "grp_design",
+                "toSide": "left",
+                "label": "defines"
+            },
+            "edge_2": {
+                "id": "edge_2",
+                "type": "edge",
+                "z": "a9",
+                "fromId": "grp_design",
+                "fromSide": "right",
+                "toId": "grp_build",
+                "toSide": "left",
+                "label": "drives"
+            }
+        }
+    });
+    conn.execute(
+        "INSERT INTO boards (object_id, doc_json, schema_version, updated_at, viewport_json)
+         VALUES (?1, ?2, 1, ?3, '')",
+        params![board_id, board_doc.to_string(), now + 4],
+    )?;
+    conn.execute(
+        "INSERT INTO objects_fts (object_id, title, body) VALUES (?1, ?2, ?3)",
+        params![
+            board_id,
+            "Architecture Map",
+            "Vision & Scope Specs & Decisions Phased Execution"
         ],
     )?;
 

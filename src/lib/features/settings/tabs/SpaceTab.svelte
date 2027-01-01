@@ -52,10 +52,12 @@
                 {/if}
               </div>
               <span class="identity-sub">
-                {#if activeSpace?.source_kind === "folder" && activeSpace.root_path}
+                {#if activeSpace?.source_kind === "folder" && activeSpace.repo_root}
+                  Project repository blueprint
+                {:else if activeSpace?.source_kind === "folder" && activeSpace.root_path}
                   Folder on your computer
                 {:else}
-                  Saved on this device
+                  Local blueprint (in-app)
                 {/if}
               </span>
             </div>
@@ -69,12 +71,22 @@
               <div class="kv-row">
                 <span class="kv-label">Storage</span>
                 <span class="kv-value">
-                  {activeSpace?.source_kind === "folder" ? "Folder on your computer" : "Saved on this device"}
+                  {activeSpace?.source_kind === "folder"
+                    ? activeSpace.repo_root
+                      ? "Project repository (.karsabase/)"
+                      : "Folder on your computer"
+                    : "Local blueprint (in-app)"}
                 </span>
               </div>
+              {#if activeSpace?.repo_root}
+                <div class="kv-row">
+                  <span class="kv-label">Repo Root</span>
+                  <code class="kv-code">{activeSpace.repo_root}</code>
+                </div>
+              {/if}
               {#if activeSpace?.source_kind === "folder" && activeSpace.root_path}
                 <div class="kv-row">
-                  <span class="kv-label">Location</span>
+                  <span class="kv-label">{activeSpace.repo_root ? "Blueprint Folder" : "Location"}</span>
                   <code class="kv-code">{activeSpace.root_path}</code>
                 </div>
               {/if}

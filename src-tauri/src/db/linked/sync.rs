@@ -23,11 +23,8 @@ pub fn sync_linked_space(
         .ok_or_else(|| invalid_input("linked space is missing root_path"))?;
 
     let scan = crate::vault::scan_folder_markdown(Path::new(root)).map_err(invalid_input)?;
-    let page_type_id: String = conn.query_row(
-        "SELECT id FROM object_types WHERE space_id = ?1 AND key = 'page' LIMIT 1",
-        [space_id],
-        |row| row.get(0),
-    )?;
+    let type_lookup = SpaceTypeLookup::load(conn, space_id)?;
+    let prop_map = load_prop_defs_map(conn, space_id)?;
 
     let existing_rows: Vec<(String, String, Option<i64>, Option<String>)> = {
         let mut stmt = conn.prepare(
@@ -57,9 +54,13 @@ pub fn sync_linked_space(
 
     let now = now_epoch_secs();
     let tx = conn.transaction()?;
+    let mut deferred_relations: Vec<DeferredRelation> = Vec::new();
 
     for file in &scan.files {
         seen_rels.insert(file.rel_path.clone());
+        let resolved_type_id = type_lookup.resolve(&file.frontmatter_raw);
+        let resolved_title =
+            extract_frontmatter_title(&file.frontmatter_raw).unwrap_or_else(|| file.title.clone());
         let obj_id = if let Some((existing_id, old_mtime, old_hash)) =
             existing_by_rel.get(&file.rel_path)
         {
@@ -69,10 +70,11 @@ pub fn sync_linked_space(
             if !unchanged && !is_preserved {
                 tx.execute(
                     "UPDATE objects
-                     SET title = ?1, folder_path = ?2, file_mtime_ms = ?3, file_hash = ?4, frontmatter_raw = ?5, is_archived = 0, updated_at = ?6
-                     WHERE id = ?7",
+                     SET type_id = ?1, title = ?2, folder_path = ?3, file_mtime_ms = ?4, file_hash = ?5, frontmatter_raw = ?6, is_archived = 0, updated_at = ?7
+                     WHERE id = ?8",
                     params![
-                        file.title,
+                        resolved_type_id,
+                        resolved_title,
                         file.folder_path,
                         file.mtime_ms,
                         file.hash,
@@ -81,6 +83,14 @@ pub fn sync_linked_space(
                         existing_id
                     ],
                 )?;
+                let mut rels = apply_frontmatter_props_tx(
+                    &tx,
+                    space_id,
+                    existing_id,
+                    &file.frontmatter_raw,
+                    &prop_map,
+                )?;
+                deferred_relations.append(&mut rels);
                 tx.execute(
                     "DELETE FROM object_links WHERE source_object_id = ?1",
                     [existing_id],
@@ -114,8 +124,8 @@ pub fn sync_linked_space(
                 params![
                     new_id,
                     space_id,
-                    page_type_id,
-                    file.title,
+                    resolved_type_id,
+                    resolved_title,
                     file.folder_path,
                     file.rel_path,
                     file.mtime_ms,
@@ -125,6 +135,14 @@ pub fn sync_linked_space(
                     now
                 ],
             )?;
+            let mut rels = apply_frontmatter_props_tx(
+                &tx,
+                space_id,
+                &new_id,
+                &file.frontmatter_raw,
+                &prop_map,
+            )?;
+            deferred_relations.append(&mut rels);
             let blocks = parse_markdown_to_blocks(&file.body);
             for (pos, b) in blocks.into_iter().enumerate() {
                 tx.execute(
@@ -150,6 +168,9 @@ pub fn sync_linked_space(
             first_object_id = Some(obj_id);
         }
     }
+
+    // Pass 2: resolve frontmatter relation paths once all objects in the space exist.
+    resolve_deferred_relations_tx(&tx, space_id, &deferred_relations)?;
 
     let board_type_id: Option<String> = tx
         .query_row(

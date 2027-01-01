@@ -88,16 +88,22 @@ export const BLOCK_TYPE_META: BlockTypeMeta[] = [
 
 export function typeColorForKey(key: string | undefined): string {
   switch ((key ?? "").toLowerCase()) {
-    case "page":
+    case "brief":
+      return "#fbbf24"; // amber
+    case "board":
+      return "#2dd4bf"; // teal
+    case "spec":
       return "#60a5fa"; // blue
     case "task":
       return "#4ade80"; // green
+    case "decision":
+      return "#a78bfa"; // violet
+    case "page":
+      return "#60a5fa"; // blue (legacy)
     case "note":
-      return "#fbbf24"; // amber
+      return "#fbbf24"; // amber (legacy)
     case "bookmark":
-      return "#f87171"; // coral red
-    case "board":
-      return "#2dd4bf"; // teal
+      return "#f87171"; // coral red (legacy)
     default:
       return "#a78bfa"; // violet
   }

@@ -22,6 +22,8 @@ pub enum BoardMutationOp {
         id: Option<String>,
         text: String,
         #[serde(default)]
+        group_id: Option<String>,
+        #[serde(default)]
         x: Option<f64>,
         #[serde(default)]
         y: Option<f64>,
@@ -40,10 +42,14 @@ pub enum BoardMutationOp {
         #[serde(default)]
         id: Option<String>,
         label: String,
-        x: f64,
-        y: f64,
-        w: f64,
-        h: f64,
+        #[serde(default)]
+        x: Option<f64>,
+        #[serde(default)]
+        y: Option<f64>,
+        #[serde(default)]
+        w: Option<f64>,
+        #[serde(default)]
+        h: Option<f64>,
         #[serde(default)]
         color: Option<String>,
     },
@@ -51,6 +57,8 @@ pub enum BoardMutationOp {
         #[serde(default)]
         id: Option<String>,
         object_id: String,
+        #[serde(default)]
+        group_id: Option<String>,
         #[serde(default)]
         x: Option<f64>,
         #[serde(default)]

@@ -371,8 +371,8 @@ fn agent_ops_validate_resources_queries_and_enrich_payloads() {
 
     // Payload enrichment + frontmatter split.
     let payload = get_document_payload(&conn, None, &doc.id).expect("payload");
-    assert_eq!(payload["object"]["type_key"], "page");
-    assert_eq!(payload["object"]["type_name"], "Page");
+    assert_eq!(payload["object"]["type_key"], "spec");
+    assert_eq!(payload["object"]["type_name"], "Spec");
     assert_eq!(payload["object"]["layout"], "document");
     assert!(payload["body_markdown"]
         .as_str()
@@ -441,8 +441,8 @@ fn agent_ops_validate_resources_queries_and_enrich_payloads() {
     assert_eq!(object["id"], doc.id);
     assert_eq!(object["object_id"], doc.id);
     assert_eq!(object["space_id"], space_id);
-    assert_eq!(object["type_key"], "page");
-    assert_eq!(object["type_name"], "Page");
+    assert_eq!(object["type_key"], "spec");
+    assert_eq!(object["type_name"], "Spec");
     assert_eq!(object["layout"], "document");
     assert!(object["created_at"].is_i64());
     let err = list_space_objects_page(
@@ -479,7 +479,7 @@ fn agent_ops_validate_resources_queries_and_enrich_payloads() {
     let types = list_space_types(&conn, None, &space_id).expect("types");
     assert!(types
         .iter()
-        .any(|t| t["key"] == "page" && t["layout"] == "document"));
+        .any(|t| t["key"] == "spec" && t["layout"] == "document"));
     assert!(types
         .iter()
         .any(|t| t["key"] == "board" && t["layout"] == "board"));
@@ -619,9 +619,9 @@ fn agent_ops_schema_typed_create_and_property_validation() {
 
     // Valid typed creation with properties.
     let create_props = serde_json::json!({
-        "status": "Todo",
+        "status": "Ready",
         "priority": "High",
-        "due_date": "2026-12-30"
+        "phase": "Phase 1 · Foundation"
     })
     .as_object()
     .unwrap()
@@ -641,14 +641,14 @@ fn agent_ops_schema_typed_create_and_property_validation() {
     .expect("create task");
     let doc = get_document_payload(&conn, None, &created.id).expect("get task");
     assert_eq!(doc["object"]["type_key"], "task");
-    assert_eq!(doc["properties"]["status"], "Todo");
+    assert_eq!(doc["properties"]["status"], "Ready");
     assert_eq!(doc["properties"]["priority"], "High");
-    assert_eq!(doc["properties"]["due_date"], "2026-12-30");
+    assert_eq!(doc["properties"]["phase"], "Phase 1 · Foundation");
 
-    // Update properties only & clear due_date with null.
+    // Update properties only & clear phase with null.
     let update_props = serde_json::json!({
         "status": "Done",
-        "due_date": null
+        "phase": null
     })
     .as_object()
     .unwrap()
@@ -672,7 +672,7 @@ fn agent_ops_schema_typed_create_and_property_validation() {
     let updated_doc = get_document_payload(&conn, None, &created.id).expect("get updated task");
     assert_eq!(updated_doc["properties"]["status"], "Done");
     assert_eq!(updated_doc["properties"]["priority"], "High");
-    assert!(updated_doc["properties"].get("due_date").is_none());
+    assert!(updated_doc["properties"].get("phase").is_none());
 
     // POC-005: duplicate display name exposes used_by_type_keys and sibling hint.
     let budget_type = crate::db::create_object_type(

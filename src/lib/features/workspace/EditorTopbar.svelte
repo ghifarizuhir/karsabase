@@ -9,6 +9,9 @@
     selectedType: ObjectType | null;
     saveStatus: "idle" | "saving" | "saved";
     showInspector: boolean;
+    showAgentDock?: boolean;
+    agentRunning?: boolean;
+    onGenerateRoadmap?: () => void | Promise<void>;
     showMoreMenu: boolean;
     isLinkedSpace: boolean;
     confirmDelete: boolean;
@@ -16,6 +19,7 @@
     showObjectActions: boolean;
     onOpenCollection: () => void;
     onToggleInspector: () => void;
+    onToggleAgent?: () => void;
     onToggleMore: () => void;
     onTitleInput: (e: Event) => void;
     onTitleBlur: (e: FocusEvent) => void | Promise<void>;
@@ -32,6 +36,9 @@
     selectedType,
     saveStatus,
     showInspector,
+    showAgentDock = false,
+    agentRunning = false,
+    onGenerateRoadmap,
     showMoreMenu,
     isLinkedSpace,
     confirmDelete,
@@ -39,6 +46,7 @@
     showObjectActions,
     onOpenCollection,
     onToggleInspector,
+    onToggleAgent,
     onToggleMore,
     onTitleInput,
     onTitleBlur,
@@ -76,6 +84,18 @@
         >
           {selectedType?.name ?? "Board"}
         </button>
+        {#if onGenerateRoadmap}
+          <button
+            type="button"
+            class="roadmap-btn"
+            disabled={agentRunning}
+            title="Generate ADRs, Feature Specs, and phased Tasks from this board"
+            onclick={() => void onGenerateRoadmap()}
+          >
+            <Icon name="sparkles" size={13} />
+            <span>Generate Roadmap</span>
+          </button>
+        {/if}
       </div>
     {/if}
     <div class="topbar-right">
@@ -88,6 +108,22 @@
         >
           {saveStatus === "saving" ? "Saving…" : "Saved"}
         </span>
+      {/if}
+
+      {#if onToggleAgent}
+        <button
+          type="button"
+          class="ghost-btn agent-toggle-btn"
+          class:active={showAgentDock}
+          title="Agent Runner"
+          aria-label="Toggle Agent Runner"
+          onclick={onToggleAgent}
+        >
+          <Icon name="sparkles" size={15} />
+          {#if agentRunning}
+            <span class="agent-live-dot" aria-hidden="true"></span>
+          {/if}
+        </button>
       {/if}
 
       {#if showObjectActions}
@@ -351,5 +387,47 @@
 
   .save-status.saved {
     color: var(--text-muted);
+  }
+
+  .agent-toggle-btn {
+    position: relative;
+  }
+
+  .agent-live-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent-blue);
+    animation: agentPulse 1.3s ease-in-out infinite;
+  }
+
+  .roadmap-btn {
+    margin-left: 8px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 99px;
+    border: 1px solid var(--status-warn-border);
+    background: var(--status-warn-bg);
+    color: var(--status-warn-fg);
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .roadmap-btn:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+
+  .roadmap-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 </style>

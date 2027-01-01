@@ -256,11 +256,22 @@ pub fn create_object(conn: &Connection, input: CreateObjectInput) -> Result<Obje
     }
 
     sync_object_fts(conn, &object_id)?;
+    if source_kind == "folder" && !is_board {
+        sync_object_frontmatter_to_disk(conn, &object_id)?;
+    }
     get_object_detail(conn, &object_id)
 }
 
 pub fn update_object(conn: &Connection, input: UpdateObjectInput) -> Result<ObjectSummary> {
     let existing = get_object_detail(conn, &input.id)?;
+    let title_changed = input
+        .title
+        .as_deref()
+        .is_some_and(|t| t != existing.object.title);
+    let type_changed = input
+        .type_id
+        .as_deref()
+        .is_some_and(|t| t != existing.object.type_id);
     let title = input.title.unwrap_or(existing.object.title);
     let icon = input.icon.unwrap_or(existing.object.icon);
     let type_id = input.type_id.unwrap_or(existing.object.type_id);
@@ -340,6 +351,9 @@ pub fn update_object(conn: &Connection, input: UpdateObjectInput) -> Result<Obje
     }
 
     sync_object_fts(conn, &input.id)?;
+    if title_changed || type_changed {
+        sync_object_frontmatter_to_disk(conn, &input.id)?;
+    }
     fetch_object_summary(conn, &input.id)
 }
 
@@ -409,6 +423,8 @@ pub fn set_property_value(
         params![now, input.object_id],
     )?;
 
+    sync_object_frontmatter_to_disk(conn, &input.object_id)?;
+
     Ok(PropertyValue {
         object_id: input.object_id,
         property_id: input.property_id,
@@ -426,6 +442,7 @@ pub fn delete_property_value(conn: &Connection, object_id: &str, property_id: &s
         "UPDATE objects SET updated_at = ?1 WHERE id = ?2",
         params![now, object_id],
     )?;
+    sync_object_frontmatter_to_disk(conn, object_id)?;
     Ok(())
 }
 

@@ -48,13 +48,51 @@
 
 .app-frame .panel-inner {
   display: flex;
+  width: 100%;
+  min-width: 0;
   min-height: 0;
   transition: transform var(--dur-slow) var(--ease-out);
 }
 
+.app-frame .panel-slot.resizing {
+  transition: none;
+}
+
+.app-frame .shell.is-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+.app-frame .panel-resize-handle {
+  width: 8px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  touch-action: none;
+  z-index: 5;
+}
+
+.app-frame .panel-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 99px;
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.app-frame .panel-resize-handle:hover::after,
+.app-frame .panel-resize-handle.active::after {
+  background: rgba(59, 130, 246, 0.72);
+}
+
 .app-frame .sidebar-slot {
   width: 248px;
-  margin-right: 8px;
+  margin-right: 0;
 }
 
 .app-frame .sidebar-slot.closed {
@@ -69,8 +107,8 @@
 }
 
 .app-frame .inspector-slot {
-  width: 296px;
-  margin-left: 8px;
+  width: 320px;
+  margin-left: 0;
 }
 
 .app-frame .inspector-slot.closed {
@@ -82,4 +120,76 @@
 
 .app-frame .inspector-slot.closed .panel-inner {
   transform: translateX(20px);
+}
+
+.app-frame .right-drawer-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-sidebar);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.app-frame .right-drawer-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.app-frame .right-drawer-tab {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.app-frame .right-drawer-tab:hover {
+  background: rgba(var(--ink-rgb), 0.04);
+  color: var(--text-primary);
+}
+
+.app-frame .right-drawer-tab.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.app-frame .right-drawer-body {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-frame .right-drawer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-blue);
+  animation: agentPulse 1.3s ease-in-out infinite;
 }

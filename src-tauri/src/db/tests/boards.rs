@@ -55,7 +55,11 @@ fn board_type_is_seeded_and_board_roundtrips() {
 
     delete_object(&conn, &id).expect("delete object");
     let rows: i64 = conn
-        .query_row("SELECT COUNT(*) FROM boards", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM boards WHERE object_id = ?1",
+            [&id],
+            |r| r.get(0),
+        )
         .unwrap();
     assert_eq!(rows, 0);
 }

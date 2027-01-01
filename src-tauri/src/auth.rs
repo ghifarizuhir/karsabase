@@ -259,6 +259,7 @@ pub fn list_api_keys(conn: &Connection) -> Result<Vec<ApiKeyRecord>> {
     let mut stmt = conn.prepare(
         "SELECT id, name, key_prefix, allowed_space_ids, access, expires_at, last_used_at, revoked_at, created_at
          FROM api_keys
+         WHERE is_ephemeral = 0
          ORDER BY created_at DESC",
     )?;
     let rows = stmt.query_map([], |row| {
@@ -432,6 +433,68 @@ pub fn revoke_active_keys_by_name(conn: &Connection, name: &str) -> Result<usize
     )
 }
 
+/// Issues a short-lived `read_write` key scoped strictly to a single space for an
+/// internal `agent_runner` execution. Hidden from `list_api_keys` (`is_ephemeral = 1`).
+pub fn create_ephemeral_run_key(
+    conn: &Connection,
+    run_id: &str,
+    space_id: &str,
+) -> Result<CreatedApiKey> {
+    let short_id = if run_id.len() > 8 {
+        &run_id[..8]
+    } else {
+        run_id
+    };
+    let name = format!("run:{}", short_id);
+    let now = now_epoch_secs();
+    let expires_at = Some(now + 86_400);
+    let id = Uuid::new_v4().to_string();
+    let plaintext_key = generate_plaintext_key();
+    let key_prefix = format_key_prefix(&plaintext_key);
+    let key_hash = sha256_hex(plaintext_key.as_bytes());
+    let allowed = vec![space_id.to_string()];
+    let allowed_json = serde_json::to_string(&allowed).unwrap_or_else(|_| "[]".to_string());
+
+    conn.execute(
+        "INSERT INTO api_keys (id, name, key_prefix, key_hash, allowed_space_ids, access, expires_at, last_used_at, revoked_at, created_at, is_ephemeral)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, NULL, ?8, 1)",
+        params![
+            id,
+            name,
+            key_prefix,
+            key_hash,
+            allowed_json,
+            ACCESS_READ_WRITE,
+            expires_at,
+            now
+        ],
+    )?;
+
+    Ok(CreatedApiKey {
+        key: ApiKeyRecord {
+            id,
+            name,
+            key_prefix,
+            allowed_space_ids: allowed,
+            access: ACCESS_READ_WRITE.to_string(),
+            expires_at,
+            last_used_at: None,
+            revoked_at: None,
+            created_at: now,
+        },
+        plaintext_key,
+    })
+}
+
+/// Revokes any unrevoked ephemeral run keys (used during startup recovery after a crash).
+pub fn revoke_all_ephemeral_keys(conn: &Connection) -> Result<usize> {
+    let now = now_epoch_secs();
+    conn.execute(
+        "UPDATE api_keys SET revoked_at = ?1 WHERE is_ephemeral = 1 AND revoked_at IS NULL",
+        params![now],
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -483,6 +546,15 @@ mod tests {
 
         delete_api_key(&conn, &created.key.id).expect("delete key");
         assert!(list_api_keys(&conn).expect("list after delete").is_empty());
+
+        let eph = create_ephemeral_run_key(&conn, "12345678-aaaa-bbbb", "space-a")
+            .expect("create ephemeral");
+        assert!(list_api_keys(&conn).expect("ephemeral hidden").is_empty());
+        let eph_ctx = verify_api_key(&conn, &eph.plaintext_key).expect("verify ephemeral");
+        assert!(eph_ctx.require_space_write("space-a").is_ok());
+        assert!(eph_ctx.require_space_read("space-b").is_err());
+        assert_eq!(revoke_all_ephemeral_keys(&conn).expect("revoke eph"), 1);
+        assert!(verify_api_key(&conn, &eph.plaintext_key).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

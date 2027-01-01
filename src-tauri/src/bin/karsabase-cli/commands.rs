@@ -345,6 +345,7 @@ pub(crate) fn cmd_board(
                     id: flag_value(rest, "--id")?,
                     text: flag_value(rest, "--text")?
                         .ok_or_else(|| "missing required --text".to_string())?,
+                    group_id: flag_value(rest, "--group")?,
                     x: flag_f64(rest, "--x")?,
                     y: flag_f64(rest, "--y")?,
                     w: flag_f64(rest, "--w")?,
@@ -357,16 +358,17 @@ pub(crate) fn cmd_board(
                     id: flag_value(rest, "--id")?,
                     label: flag_value(rest, "--label")?
                         .ok_or_else(|| "missing required --label".to_string())?,
-                    x: flag_f64(rest, "--x")?.unwrap_or(80.0),
-                    y: flag_f64(rest, "--y")?.unwrap_or(80.0),
-                    w: flag_f64(rest, "--w")?.unwrap_or(420.0),
-                    h: flag_f64(rest, "--h")?.unwrap_or(280.0),
+                    x: flag_f64(rest, "--x")?,
+                    y: flag_f64(rest, "--y")?,
+                    w: flag_f64(rest, "--w")?,
+                    h: flag_f64(rest, "--h")?,
                     color: flag_value(rest, "--color")?,
                 },
                 "add-ref" => BoardMutationOp::AddRef {
                     id: flag_value(rest, "--id")?,
                     object_id: flag_value(rest, "--object-id")?
                         .ok_or_else(|| "missing required --object-id".to_string())?,
+                    group_id: flag_value(rest, "--group")?,
                     x: flag_f64(rest, "--x")?,
                     y: flag_f64(rest, "--y")?,
                     w: flag_f64(rest, "--w")?,

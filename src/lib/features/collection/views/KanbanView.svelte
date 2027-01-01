@@ -16,6 +16,9 @@
     onOpenObject: (objectId: string) => void;
     onUpdateProperty: (objectId: string, propertyId: string, valueJson: string) => void | Promise<void>;
     onCreateInGroup: (groupPropId: string, groupValue: string | null) => void | Promise<void>;
+    activeRunTargetId?: string | null;
+    isAgentBusy?: boolean;
+    onRunTask?: (objectId: string) => void | Promise<void>;
   }
 
   let {
@@ -26,6 +29,9 @@
     onOpenObject,
     onUpdateProperty,
     onCreateInGroup,
+    activeRunTargetId = null,
+    isAgentBusy = false,
+    onRunTask,
   }: Props = $props();
 
   let draggedObjectId = $state<string | null>(null);
@@ -222,6 +228,36 @@
                   {/each}
                 </div>
               {/if}
+              {#if objType?.key === "task" && (item.object.id === activeRunTargetId || (onRunTask && col.key === "Ready"))}
+                <div class="card-agent-row">
+                  {#if item.object.id === activeRunTargetId}
+                    <span class="card-running-pill">● Running…</span>
+                  {:else if onRunTask}
+                    <!-- svelte-ignore a11y_click_events_have_key_events -->
+                    <!-- svelte-ignore a11y_no_static_element_interactions -->
+                    <span
+                      role="button"
+                      tabindex="0"
+                      class="card-run-btn"
+                      class:disabled={isAgentBusy}
+                      title="Run this task with your coding agent"
+                      onpointerdown={(e) => e.stopPropagation()}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        if (!isAgentBusy) void onRunTask(item.object.id);
+                      }}
+                      onkeydown={(e) => {
+                        if (e.key === "Enter" && !isAgentBusy) {
+                          e.stopPropagation();
+                          void onRunTask(item.object.id);
+                        }
+                      }}
+                    >
+                      ▶ Run
+                    </span>
+                  {/if}
+                </div>
+              {/if}
             </button>
           {/each}
         </div>
@@ -246,6 +282,42 @@
     font-size: 13px;
     border: 1px dashed var(--border-subtle);
     border-radius: var(--radius-md);
+  }
+
+  .card-agent-row {
+    margin-top: 6px;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .card-run-btn,
+  .card-running-pill {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 99px;
+  }
+
+  .card-run-btn {
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(96, 165, 250, 0.4);
+    color: #93c5fd;
+    cursor: pointer;
+  }
+
+  .card-run-btn:hover:not(.disabled) {
+    background: rgba(59, 130, 246, 0.28);
+  }
+
+  .card-run-btn.disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .card-running-pill {
+    background: rgba(74, 222, 128, 0.14);
+    border: 1px solid rgba(74, 222, 128, 0.35);
+    color: #86efac;
   }
 
   .kanban-empty code {

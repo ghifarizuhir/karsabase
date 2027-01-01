@@ -7,6 +7,7 @@
   import { createWindowControls } from "$lib/shared/useWindowControls.svelte";
   import { LocalApiState } from "./localApiState.svelte";
   import type { SettingsTab } from "./settingsTabs";
+  import AgentRunnerTab from "./tabs/AgentRunnerTab.svelte";
   import AppearanceTab from "./tabs/AppearanceTab.svelte";
   import AuditLogTab from "./tabs/AuditLogTab.svelte";
   import LocalApiTab from "./tabs/LocalApiTab.svelte";
@@ -193,6 +194,17 @@
           <button
             type="button"
             class="nav-item"
+            class:active={activeTab === "agent_runner"}
+            onclick={() => {
+              activeTab = "agent_runner";
+            }}
+          >
+            <Icon name="terminal" size={16} />
+            <span>Agent Runner</span>
+          </button>
+          <button
+            type="button"
+            class="nav-item"
             class:active={activeTab === "local_api"}
             onclick={() => {
               activeTab = "local_api";
@@ -232,6 +244,8 @@
             {activeSpace}
             onNavigate={(tab) => (activeTab = tab)}
           />
+        {:else if activeTab === "agent_runner"}
+          <AgentRunnerTab />
         {:else if activeTab === "local_api"}
           <LocalApiTab {spaces} api={localApiState} />
         {:else if activeTab === "audit_log"}

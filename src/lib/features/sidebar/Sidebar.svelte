@@ -23,6 +23,9 @@
     onSyncSpace?: () => void | Promise<void>;
     availableUpdateVersion?: string | null;
     onOpenUpdate?: () => void | Promise<void>;
+    agentStatusLabel?: string | null;
+    agentStatusRunning?: boolean;
+    onOpenAgentDock?: () => void;
     onOpenCollection: (typeId: string | null) => void;
     onSetTypeFilter?: (typeId: string | null) => void | Promise<void>;
     onOpenArchive: () => void;
@@ -54,6 +57,9 @@
     onSyncSpace,
     availableUpdateVersion = null,
     onOpenUpdate,
+    agentStatusLabel = null,
+    agentStatusRunning = false,
+    onOpenAgentDock,
     onOpenCollection,
     onSetTypeFilter,
     onOpenArchive,
@@ -110,7 +116,12 @@
   );
 
   let defaultCreateTypeId = $derived(
-    activeTypeFilter ?? objectTypes.find((t) => t.key === "page")?.id ?? objectTypes[0]?.id ?? null
+    activeTypeFilter ??
+      objectTypes.find((t) => t.key === "spec")?.id ??
+      objectTypes.find((t) => t.key === "brief")?.id ??
+      objectTypes.find((t) => t.key === "page")?.id ??
+      objectTypes[0]?.id ??
+      null
   );
 
   // Auto-expand ancestor folders when selecting an object nested inside a folder.
@@ -608,6 +619,20 @@
     {/if}
   </div>
 
+  {#if agentStatusLabel && onOpenAgentDock}
+    <div class="sidebar-agent-status">
+      <button
+        type="button"
+        class="sidebar-agent-btn"
+        title="Open Agent Runner"
+        onclick={onOpenAgentDock}
+      >
+        <span class="agent-status-dot" class:running={agentStatusRunning} aria-hidden="true"></span>
+        <span class="agent-status-text">{agentStatusLabel}</span>
+      </button>
+    </div>
+  {/if}
+
   {#if availableUpdateVersion && onOpenUpdate}
     <div class="sidebar-update">
       <button
@@ -634,8 +659,9 @@
 
 <style>
   .sidebar {
-    width: 248px;
-    flex-shrink: 0;
+    width: 100%;
+    min-width: 0;
+    flex: 1;
     background: transparent;
     display: flex;
     flex-direction: column;
@@ -1127,5 +1153,51 @@
 
   .form-input:focus {
     border-color: var(--border-strong);
+  }
+
+  .sidebar-agent-status {
+    padding: 0 10px 8px;
+  }
+
+  .sidebar-agent-btn {
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle);
+    background: rgba(var(--ink-rgb), 0.03);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+
+  .sidebar-agent-btn:hover {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  .agent-status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent-green);
+    flex-shrink: 0;
+  }
+
+  .agent-status-dot.running {
+    background: var(--accent-blue);
+    animation: agentPulse 1.3s ease-in-out infinite;
+  }
+
+  .agent-status-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

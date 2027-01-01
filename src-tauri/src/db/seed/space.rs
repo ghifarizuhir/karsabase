@@ -20,10 +20,13 @@ pub fn ensure_board_type(conn: &Connection, space_id: &str) -> Result<()> {
 /// Returns the created `page` type ID.
 pub fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<String> {
     let status_prop_id = Uuid::new_v4().to_string();
+    let phase_prop_id = Uuid::new_v4().to_string();
     let priority_prop_id = Uuid::new_v4().to_string();
-    let due_prop_id = Uuid::new_v4().to_string();
+    let spec_status_prop_id = Uuid::new_v4().to_string();
+    let decision_status_prop_id = Uuid::new_v4().to_string();
+    let spec_rel_prop_id = Uuid::new_v4().to_string();
+    let depends_on_prop_id = Uuid::new_v4().to_string();
     let tags_prop_id = Uuid::new_v4().to_string();
-    let url_prop_id = Uuid::new_v4().to_string();
 
     let props = [
         (
@@ -31,7 +34,14 @@ pub fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<String> 
             "status",
             "Status",
             "select",
-            r#"["Todo","In Progress","Done"]"#,
+            r#"["Backlog","Ready","In Progress","Review","Done"]"#,
+        ),
+        (
+            &phase_prop_id,
+            "phase",
+            "Phase",
+            "select",
+            r#"["Phase 1 · Foundation","Phase 2 · Core MVP","Phase 3 · Polish","Later"]"#,
         ),
         (
             &priority_prop_id,
@@ -40,9 +50,29 @@ pub fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<String> 
             "select",
             r#"["Low","Medium","High"]"#,
         ),
-        (&due_prop_id, "due_date", "Due Date", "date", "[]"),
+        (
+            &spec_status_prop_id,
+            "spec_status",
+            "Spec Status",
+            "select",
+            r#"["Draft","Approved","Implemented"]"#,
+        ),
+        (
+            &decision_status_prop_id,
+            "decision_status",
+            "Decision Status",
+            "select",
+            r#"["Proposed","Accepted","Superseded"]"#,
+        ),
+        (&spec_rel_prop_id, "spec", "Spec", "relation", "[]"),
+        (
+            &depends_on_prop_id,
+            "depends_on",
+            "Depends On",
+            "relation",
+            "[]",
+        ),
         (&tags_prop_id, "tags", "Tags", "multi_select", "[]"),
-        (&url_prop_id, "url", "URL", "url", "[]"),
     ];
 
     for (id, key, name, data_type, options) in props {
@@ -53,38 +83,20 @@ pub fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<String> 
         )?;
     }
 
-    let page_type_id = Uuid::new_v4().to_string();
-    let task_type_id = Uuid::new_v4().to_string();
-    let bookmark_type_id = Uuid::new_v4().to_string();
+    let brief_type_id = Uuid::new_v4().to_string();
     let board_type_id = Uuid::new_v4().to_string();
+    let spec_type_id = Uuid::new_v4().to_string();
+    let task_type_id = Uuid::new_v4().to_string();
+    let decision_type_id = Uuid::new_v4().to_string();
 
     let types = [
         (
-            &page_type_id,
-            "page",
-            "Page",
-            "file-text",
+            &brief_type_id,
+            "brief",
+            "Brief",
+            "sparkles",
             format!(r#"["{}"]"#, tags_prop_id),
             "document",
-        ),
-        (
-            &task_type_id,
-            "task",
-            "Task",
-            "check-square",
-            format!(
-                r#"["{}","{}","{}","{}"]"#,
-                status_prop_id, priority_prop_id, due_prop_id, tags_prop_id
-            ),
-            "task",
-        ),
-        (
-            &bookmark_type_id,
-            "bookmark",
-            "Bookmark",
-            "bookmark",
-            format!(r#"["{}","{}"]"#, url_prop_id, tags_prop_id),
-            "card",
         ),
         (
             &board_type_id,
@@ -93,6 +105,41 @@ pub fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<String> 
             "layout-dashboard",
             format!(r#"["{}"]"#, tags_prop_id),
             "board",
+        ),
+        (
+            &spec_type_id,
+            "spec",
+            "Spec",
+            "file-text",
+            format!(
+                r#"["{}","{}","{}"]"#,
+                spec_status_prop_id, phase_prop_id, tags_prop_id
+            ),
+            "document",
+        ),
+        (
+            &task_type_id,
+            "task",
+            "Task",
+            "check-square",
+            format!(
+                r#"["{}","{}","{}","{}","{}","{}"]"#,
+                status_prop_id,
+                phase_prop_id,
+                priority_prop_id,
+                spec_rel_prop_id,
+                depends_on_prop_id,
+                tags_prop_id
+            ),
+            "task",
+        ),
+        (
+            &decision_type_id,
+            "decision",
+            "Decision",
+            "layers",
+            format!(r#"["{}","{}"]"#, decision_status_prop_id, tags_prop_id),
+            "document",
         ),
     ];
 
@@ -104,29 +151,51 @@ pub fn seed_space_defaults(conn: &Connection, space_id: &str) -> Result<String> 
         )?;
     }
 
-    // Seed default views for Tasks (Table + Kanban grouped by Status).
+    // Seed default Roadmap views for Tasks (Status Kanban, Phase Kanban, All Tasks Table).
     conn.execute(
         "INSERT INTO views (id, space_id, source_type_id, name, view_type, filters_json, sorts_json, group_by_property_id, visible_properties_json)
-         VALUES (?1, ?2, ?3, 'All', 'table', '[]', '[]', NULL, ?4)",
-        params![
-            Uuid::new_v4().to_string(),
-            space_id,
-            task_type_id,
-            format!(r#"["{}","{}","{}"]"#, status_prop_id, priority_prop_id, due_prop_id)
-        ],
-    )?;
-
-    conn.execute(
-        "INSERT INTO views (id, space_id, source_type_id, name, view_type, filters_json, sorts_json, group_by_property_id, visible_properties_json)
-         VALUES (?1, ?2, ?3, 'Board', 'kanban', '[]', '[]', ?4, ?5)",
+         VALUES (?1, ?2, ?3, 'Roadmap Board', 'kanban', '[]', '[]', ?4, ?5)",
         params![
             Uuid::new_v4().to_string(),
             space_id,
             task_type_id,
             status_prop_id,
-            format!(r#"["{}","{}"]"#, priority_prop_id, due_prop_id)
+            format!(
+                r#"["{}","{}","{}"]"#,
+                phase_prop_id, priority_prop_id, spec_rel_prop_id
+            )
         ],
     )?;
 
-    Ok(page_type_id)
+    conn.execute(
+        "INSERT INTO views (id, space_id, source_type_id, name, view_type, filters_json, sorts_json, group_by_property_id, visible_properties_json)
+         VALUES (?1, ?2, ?3, 'By Phase', 'kanban', '[]', '[]', ?4, ?5)",
+        params![
+            Uuid::new_v4().to_string(),
+            space_id,
+            task_type_id,
+            phase_prop_id,
+            format!(r#"["{}","{}"]"#, status_prop_id, priority_prop_id)
+        ],
+    )?;
+
+    conn.execute(
+        "INSERT INTO views (id, space_id, source_type_id, name, view_type, filters_json, sorts_json, group_by_property_id, visible_properties_json)
+         VALUES (?1, ?2, ?3, 'All Tasks', 'table', '[]', '[]', NULL, ?4)",
+        params![
+            Uuid::new_v4().to_string(),
+            space_id,
+            task_type_id,
+            format!(
+                r#"["{}","{}","{}","{}","{}"]"#,
+                status_prop_id,
+                phase_prop_id,
+                priority_prop_id,
+                spec_rel_prop_id,
+                depends_on_prop_id
+            )
+        ],
+    )?;
+
+    Ok(spec_type_id)
 }

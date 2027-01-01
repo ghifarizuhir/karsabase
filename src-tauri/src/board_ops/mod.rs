@@ -15,6 +15,7 @@ mod tests {
             BoardMutationOp::AddCard {
                 id: Some("c1".to_string()),
                 text: "API".to_string(),
+                group_id: None,
                 x: Some(0.0),
                 y: Some(0.0),
                 w: None,
@@ -26,6 +27,7 @@ mod tests {
             BoardMutationOp::AddCard {
                 id: Some("c2".to_string()),
                 text: "DB".to_string(),
+                group_id: None,
                 x: Some(300.0),
                 y: Some(0.0),
                 w: None,
@@ -73,6 +75,7 @@ mod tests {
             BoardMutationOp::AddCard {
                 id: Some("a1".to_string()),
                 text: "One".to_string(),
+                group_id: None,
                 x: None,
                 y: None,
                 w: None,
@@ -84,6 +87,7 @@ mod tests {
             BoardMutationOp::AddCard {
                 id: Some("a2".to_string()),
                 text: "Two".to_string(),
+                group_id: None,
                 x: None,
                 y: None,
                 w: None,
@@ -95,6 +99,7 @@ mod tests {
             BoardMutationOp::AddCard {
                 id: Some("a3".to_string()),
                 text: "Three".to_string(),
+                group_id: None,
                 x: None,
                 y: None,
                 w: None,
@@ -106,6 +111,7 @@ mod tests {
             BoardMutationOp::AddCard {
                 id: Some("a4".to_string()),
                 text: "Four".to_string(),
+                group_id: None,
                 x: None,
                 y: None,
                 w: None,
@@ -117,6 +123,7 @@ mod tests {
             BoardMutationOp::AddRef {
                 id: Some("r1".to_string()),
                 object_id: "00000000-0000-4000-8000-000000000001".to_string(),
+                group_id: None,
                 x: None,
                 y: None,
                 w: None,
@@ -150,5 +157,84 @@ mod tests {
         // Fourth card wraps onto row 2.
         assert_eq!(rects[0].0, rects[3].0);
         assert!(rects[3].1 > rects[0].1);
+    }
+
+    #[test]
+    fn board_ops_group_auto_flow_and_child_auto_grow() {
+        let ops = vec![
+            BoardMutationOp::AddGroup {
+                id: Some("g1".to_string()),
+                label: "Auth".to_string(),
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                color: Some("blue".to_string()),
+            },
+            BoardMutationOp::AddGroup {
+                id: Some("g2".to_string()),
+                label: "Data".to_string(),
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                color: Some("green".to_string()),
+            },
+            BoardMutationOp::AddCard {
+                id: Some("c1".to_string()),
+                text: "Login".to_string(),
+                group_id: Some("g1".to_string()),
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                variant: None,
+                color: None,
+                label: None,
+            },
+            BoardMutationOp::AddCard {
+                id: Some("c2".to_string()),
+                text: "Session".to_string(),
+                group_id: Some("g1".to_string()),
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                variant: None,
+                color: None,
+                label: None,
+            },
+            BoardMutationOp::AddCard {
+                id: Some("c3".to_string()),
+                text: "Refresh Token".to_string(),
+                group_id: Some("g1".to_string()),
+                x: None,
+                y: None,
+                w: None,
+                h: None,
+                variant: None,
+                color: None,
+                label: None,
+            },
+        ];
+
+        let (doc, _) = apply_board_ops("", "Arch", 1, &ops).expect("apply group ops");
+        let summary = inspect_board_summary(&doc, "Arch", 1).expect("inspect");
+        let g1 = summary.groups.iter().find(|g| g["id"] == "g1").unwrap();
+        let g2 = summary.groups.iter().find(|g| g["id"] == "g2").unwrap();
+        assert!(g2["x"].as_f64().unwrap() > g1["x"].as_f64().unwrap() + GROUP_DEFAULT_W - 1.0);
+        assert!(
+            g1["h"].as_f64().unwrap() > GROUP_DEFAULT_H,
+            "group should auto-grow vertically to enclose 3 cards"
+        );
+        let c1 = summary.cards.iter().find(|c| c["id"] == "c1").unwrap();
+        let c2 = summary.cards.iter().find(|c| c["id"] == "c2").unwrap();
+        let c3 = summary.cards.iter().find(|c| c["id"] == "c3").unwrap();
+        assert!(c1["z"].as_str().unwrap() > g1["z"].as_str().unwrap());
+        assert!(c2["y"].as_f64().unwrap() > c1["y"].as_f64().unwrap() + 100.0);
+        assert!(
+            c3["y"].as_f64().unwrap() + 110.0
+                <= g1["y"].as_f64().unwrap() + g1["h"].as_f64().unwrap()
+        );
     }
 }

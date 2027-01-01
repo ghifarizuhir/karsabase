@@ -107,12 +107,26 @@ pub fn reload_object_from_disk(conn: &mut Connection, object_id: &str) -> Result
     }
 
     let (frontmatter_raw, body) = crate::vault::split_frontmatter_verbatim(&text);
+    let type_lookup = SpaceTypeLookup::load(conn, &space_id)?;
+    let prop_map = load_prop_defs_map(conn, &space_id)?;
+    let resolved_type_id = type_lookup.resolve(&frontmatter_raw);
+    let resolved_title = extract_frontmatter_title(&frontmatter_raw);
 
     let tx = conn.transaction()?;
-    tx.execute(
-        "UPDATE objects SET file_mtime_ms = ?1, file_hash = ?2, frontmatter_raw = ?3, updated_at = ?4 WHERE id = ?5",
-        params![mtime_ms, hash, frontmatter_raw, now, object_id],
-    )?;
+    if let Some(ref title) = resolved_title {
+        tx.execute(
+            "UPDATE objects SET type_id = ?1, title = ?2, file_mtime_ms = ?3, file_hash = ?4, frontmatter_raw = ?5, updated_at = ?6 WHERE id = ?7",
+            params![resolved_type_id, title, mtime_ms, hash, frontmatter_raw, now, object_id],
+        )?;
+    } else {
+        tx.execute(
+            "UPDATE objects SET type_id = ?1, file_mtime_ms = ?2, file_hash = ?3, frontmatter_raw = ?4, updated_at = ?5 WHERE id = ?6",
+            params![resolved_type_id, mtime_ms, hash, frontmatter_raw, now, object_id],
+        )?;
+    }
+    let deferred =
+        apply_frontmatter_props_tx(&tx, &space_id, object_id, &frontmatter_raw, &prop_map)?;
+    resolve_deferred_relations_tx(&tx, &space_id, &deferred)?;
     tx.execute(
         "DELETE FROM object_links WHERE source_object_id = ?1",
         [object_id],

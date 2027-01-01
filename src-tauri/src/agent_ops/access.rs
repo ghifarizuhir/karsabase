@@ -35,7 +35,7 @@ pub fn normalize_uuid(raw: &str, resource: &str) -> OpResult<String> {
 pub fn lookup_space(conn: &Connection, space_id: &str) -> OpResult<Space> {
     let space_id = normalize_uuid(space_id, "space")?;
     conn.query_row(
-        "SELECT id, name, icon, source_kind, root_path, created_at, updated_at
+        "SELECT id, name, icon, source_kind, root_path, repo_root, created_at, updated_at
          FROM spaces WHERE id = ?1",
         [&space_id],
         |row| {
@@ -45,8 +45,9 @@ pub fn lookup_space(conn: &Connection, space_id: &str) -> OpResult<Space> {
                 icon: row.get(2)?,
                 source_kind: row.get(3)?,
                 root_path: row.get(4)?,
-                created_at: row.get(5)?,
-                updated_at: row.get(6)?,
+                repo_root: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
             })
         },
     )

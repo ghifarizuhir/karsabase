@@ -43,6 +43,9 @@
     onCreateObject: (typeId: string, initialProp?: { propertyId: string; valueJson: string }) => void | Promise<void>;
     onSaveView: (input: CreateViewInput) => Promise<ViewDef | null>;
     onDeleteView: (viewId: string) => Promise<void>;
+    activeRunTargetId?: string | null;
+    isAgentBusy?: boolean;
+    onRunTask?: (objectId: string) => void | Promise<void>;
   }
 
   let {
@@ -58,6 +61,9 @@
     onCreateObject,
     onSaveView,
     onDeleteView,
+    activeRunTargetId = null,
+    isAgentBusy = false,
+    onRunTask,
   }: Props = $props();
 
   const BUILTIN_MODES: { id: ViewType; label: string }[] = [
@@ -722,6 +728,9 @@
         {objectTypes}
         {onOpenObject}
         {onUpdateProperty}
+        {activeRunTargetId}
+        {isAgentBusy}
+        {onRunTask}
         onCreateInGroup={(propId, val) => {
           if (!createTypeId) return;
           onCreateObject(

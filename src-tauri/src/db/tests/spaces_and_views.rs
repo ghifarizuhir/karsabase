@@ -8,15 +8,12 @@ fn migrations_and_seed_populate_default_space() {
 
     let snapshot = load_workspace_snapshot(&conn).expect("load snapshot");
     assert_eq!(snapshot.spaces.len(), 1);
-    assert_eq!(snapshot.spaces[0].name, "Personal Space");
-    assert_eq!(snapshot.object_types.len(), 4);
-    assert_eq!(snapshot.property_defs.len(), 5);
-    assert_eq!(snapshot.objects.len(), 5);
-    assert!(snapshot
-        .objects
-        .iter()
-        .any(|o| o.title == "Welcome to karsabase"));
-    assert!(snapshot.folders.iter().any(|f| f == "Getting Started"));
+    assert_eq!(snapshot.spaces[0].name, "Sample Project");
+    assert_eq!(snapshot.object_types.len(), 5);
+    assert_eq!(snapshot.property_defs.len(), 8);
+    assert_eq!(snapshot.objects.len(), 7);
+    assert!(snapshot.objects.iter().any(|o| o.title == "Project Brief"));
+    assert!(snapshot.folders.iter().any(|f| f == "specs"));
 }
 
 #[test]
@@ -131,11 +128,13 @@ fn list_objects_with_properties_returns_values_and_filters_by_type() {
     let only_tasks =
         list_objects_with_properties(&conn, &snapshot.active_space_id, Some(&task_type.id))
             .expect("list tasks");
-    assert_eq!(only_tasks.len(), 1);
-    assert_eq!(only_tasks[0].object.id, task.object.id);
-    assert_eq!(only_tasks[0].property_values.len(), 1);
+    let created_row = only_tasks
+        .iter()
+        .find(|row| row.object.id == task.object.id)
+        .expect("created task present");
+    assert_eq!(created_row.property_values.len(), 1);
     assert_eq!(
-        only_tasks[0].property_values[0].value_json,
+        created_row.property_values[0].value_json,
         r#""In Progress""#
     );
 }
@@ -152,9 +151,10 @@ fn views_crud_lifecycle_and_validation() {
 
     let seeded = list_views(&conn, &snapshot.active_space_id, Some(&task_type.id))
         .expect("list seeded views");
-    assert_eq!(seeded.len(), 2);
-    assert_eq!(seeded[0].view_type, "table");
+    assert_eq!(seeded.len(), 3);
+    assert_eq!(seeded[0].view_type, "kanban");
     assert_eq!(seeded[1].view_type, "kanban");
+    assert_eq!(seeded[2].view_type, "table");
 
     let created = create_view(
         &conn,
@@ -194,7 +194,7 @@ fn views_crud_lifecycle_and_validation() {
         list_views(&conn, &snapshot.active_space_id, Some(&task_type.id))
             .expect("after delete")
             .len(),
-        2
+        3
     );
 
     let bad_view = create_view(
@@ -237,12 +237,12 @@ fn spaces_crud_seeds_defaults_and_blocks_deleting_last_space() {
         load_workspace_snapshot_for_space(&conn, Some(&work.id)).expect("work snapshot");
     assert_eq!(work_snap.spaces.len(), 2);
     assert_eq!(work_snap.active_space_id, work.id);
-    assert_eq!(work_snap.object_types.len(), 4);
-    assert_eq!(work_snap.property_defs.len(), 5);
+    assert_eq!(work_snap.object_types.len(), 5);
+    assert_eq!(work_snap.property_defs.len(), 8);
     assert_eq!(work_snap.objects.len(), 0);
     assert_eq!(
         list_views(&conn, &work.id, None).expect("work views").len(),
-        2
+        3
     );
 
     let renamed = update_space(
@@ -300,8 +300,8 @@ fn folder_crud_rename_delete_and_legacy_migration() {
     let page_type = snap
         .object_types
         .iter()
-        .find(|t| t.key == "page")
-        .expect("page type");
+        .find(|t| t.key == "spec")
+        .expect("spec type");
 
     // Create nested empty folders (should persist ancestors too).
     let created_path = create_folder(
@@ -331,10 +331,13 @@ fn folder_crud_rename_delete_and_legacy_migration() {
     assert_eq!(
         snap2.folders,
         vec![
+            "boards",
+            "decisions",
             "Docs",
             "Docs/Architecture",
             "Docs/Architecture/Specs",
-            "Getting Started"
+            "specs",
+            "tasks"
         ]
     );
 
@@ -377,7 +380,10 @@ fn folder_crud_rename_delete_and_legacy_migration() {
     let detail_after = get_object_detail(&conn, &obj.object.id).expect("detail after delete");
     assert_eq!(detail_after.object.folder_path, "Docs");
     let snap3 = load_workspace_snapshot(&conn).expect("snap3");
-    assert_eq!(snap3.folders, vec!["Docs", "Getting Started"]);
+    assert_eq!(
+        snap3.folders,
+        vec!["boards", "decisions", "Docs", "specs", "tasks"]
+    );
 
     // Legacy migration test: simulate DB missing `folder_path` column on `objects`.
     let legacy = Connection::open_in_memory().expect("open legacy");
@@ -424,6 +430,6 @@ fn new_space_seeds_canonical_object_types_and_tags() {
     let snap = load_workspace_snapshot_for_space(&conn, Some(&created.id)).unwrap();
     let mut keys: Vec<&str> = snap.object_types.iter().map(|t| t.key.as_str()).collect();
     keys.sort();
-    assert_eq!(keys, vec!["board", "bookmark", "page", "task"]);
+    assert_eq!(keys, vec!["board", "brief", "decision", "spec", "task"]);
     assert!(snap.property_defs.iter().any(|p| p.key == "tags"));
 }

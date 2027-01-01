@@ -42,8 +42,8 @@ fn update_object_updates_fields_and_fts() {
     let obj = snapshot
         .objects
         .iter()
-        .find(|o| o.title == "Welcome to karsabase")
-        .expect("welcome object");
+        .find(|o| o.title == "Project Brief")
+        .expect("project brief object");
 
     let updated = update_object(
         &conn,
@@ -62,28 +62,29 @@ fn update_object_updates_fields_and_fts() {
 
     let _detail = get_object_detail(&conn, &obj.id).expect("detail");
 
-    assert!(fts_search_ids(&conn, "Welcome").is_empty());
-    assert_eq!(fts_search_ids(&conn, "Architecture"), vec![obj.id.clone()]);
+    assert!(!fts_search_ids(&conn, "Renamed").is_empty());
+    assert!(fts_search_ids(&conn, "Architecture").contains(&obj.id));
     // Existing block body should remain indexed after title update.
-    assert!(fts_search_ids(&conn, "SQLite").contains(&obj.id));
+    assert!(fts_search_ids(&conn, "karsabase").contains(&obj.id));
 }
 
 #[test]
 fn archive_and_restore_object_toggles_visibility_and_fts() {
     let conn = setup_test_db();
     let snapshot = load_workspace_snapshot(&conn).expect("snapshot");
+    let initial_count = snapshot.objects.len();
     let obj_id = snapshot
         .objects
         .iter()
-        .find(|o| o.title == "Welcome to karsabase")
-        .expect("welcome object")
+        .find(|o| o.title == "Project Brief")
+        .expect("project brief object")
         .id
         .clone();
 
     let archived = archive_object(&conn, &obj_id, true).expect("archive");
     assert!(archived.is_archived);
     let after_archive = load_workspace_snapshot(&conn).expect("snap");
-    assert_eq!(after_archive.objects.len(), 4);
+    assert_eq!(after_archive.objects.len(), initial_count - 1);
     assert!(!after_archive.objects.iter().any(|o| o.id == obj_id));
     assert!(!fts_search_ids(&conn, "karsabase").contains(&obj_id));
 
@@ -91,7 +92,7 @@ fn archive_and_restore_object_toggles_visibility_and_fts() {
     assert!(!restored.is_archived);
     assert_eq!(
         load_workspace_snapshot(&conn).expect("snap").objects.len(),
-        5
+        initial_count
     );
     assert!(fts_search_ids(&conn, "karsabase").contains(&obj_id));
 }
@@ -318,7 +319,7 @@ fn save_blocks_updates_order_types_and_fts_body() {
         fts_search_ids(&conn, "UniqueTokenAlpha"),
         vec![obj_id.clone()]
     );
-    assert_eq!(fts_search_ids(&conn, "Architecture"), vec![obj_id.clone()]);
+    assert!(fts_search_ids(&conn, "Architecture").contains(&obj_id));
 
     // Re-save without UniqueTokenAlpha and ensure FTS drops the stale token.
     save_object_blocks(

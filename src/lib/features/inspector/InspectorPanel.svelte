@@ -601,11 +601,13 @@
 
 <style>
   .inspector {
-    width: 296px;
-    flex-shrink: 0;
-    background: var(--bg-sidebar);
-    border-radius: var(--radius-panel);
-    border: 1px solid var(--border-subtle);
+    width: 100%;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    background: transparent;
+    border-radius: 0;
+    border: none;
     padding: 14px 16px;
     display: flex;
     flex-direction: column;

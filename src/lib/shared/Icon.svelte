@@ -207,6 +207,11 @@
     <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5 5.5 5.5 0 0 0 9.5 20H13" />
   {:else if name === "filter"}
     <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+  {:else if name === "stop"}
+    <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none" />
+  {:else if name === "clock"}
+    <circle cx="12" cy="12" r="9" />
+    <polyline points="12 7 12 12 15.5 14" />
   {:else if name === "win-minimize"}
     <line x1="5" y1="12" x2="19" y2="12" stroke-width="1.6" />
   {:else if name === "win-maximize"}

@@ -14,6 +14,7 @@ export interface Space {
   icon: string;
   source_kind: "db" | "folder" | string;
   root_path: string | null;
+  repo_root: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -118,6 +119,8 @@ export interface OpenLinkedFolderInput {
   root_path: string;
   name?: string;
   icon?: string;
+  blueprint_subdir?: string;
+  is_repo_root?: boolean;
 }
 
 export interface LinkedSyncResult {
@@ -447,4 +450,96 @@ export interface UpdateCheckResult {
 export interface LocalApiDataChangedPayload {
   space_id: string;
   object_id: string;
+}
+
+export type AgentAdapterId = "agy" | "opencode" | "claude" | "codex";
+
+export type AgentRunMode = "custom" | "architect" | "roadmap" | "task_build";
+
+export type AgentRunStatus =
+  | "running"
+  | "waiting_input"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface AgentAdapterInfo {
+  id: AgentAdapterId | string;
+  label: string;
+  available: boolean;
+  version: string | null;
+  binary_path: string | null;
+  install_hint: string;
+}
+
+export interface AgentRunRecord {
+  id: string;
+  space_id: string;
+  mode: AgentRunMode | string;
+  target_object_id: string | null;
+  adapter: AgentAdapterId | string;
+  model: string | null;
+  external_session_id: string | null;
+  status: AgentRunStatus | string;
+  prompt_summary: string;
+  error_message: string | null;
+  started_at: number;
+  finished_at: number | null;
+}
+
+export interface AgentRunEventRecord {
+  id: number;
+  run_id: string;
+  ts: number;
+  kind: "user" | "session" | "step" | "tool" | "message" | "stderr" | "status" | string;
+  payload_json: string;
+}
+
+export interface StartAgentRunInput {
+  space_id: string;
+  adapter: AgentAdapterId | string;
+  mode: AgentRunMode | string;
+  prompt: string;
+  target_object_id?: string | null;
+  model?: string | null;
+}
+
+export interface AgentRunStreamPayload {
+  run_id: string;
+  space_id: string;
+  status: AgentRunStatus | string;
+  external_session_id: string | null;
+  event: AgentRunEventRecord | null;
+  error_message: string | null;
+  workspace_dirty: boolean;
+}
+
+export interface AgentQuestionItem {
+  id: string;
+  question: string;
+  options: string[];
+}
+
+export interface GitChangedFile {
+  status: string;
+  path: string;
+}
+
+export interface RepoGitStatus {
+  is_git_repo: boolean;
+  branch: string | null;
+  changed_files: GitChangedFile[];
+  diff_stat: string;
+}
+
+export interface AgentSecretStatus {
+  key: string;
+  label: string;
+  is_set: boolean;
+  preview: string | null;
+}
+
+export interface AgentRunnerConfig {
+  default_adapter: string;
+  models: Record<string, string>;
 }

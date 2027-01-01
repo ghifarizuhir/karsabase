@@ -586,6 +586,7 @@ export class WorkspaceStore {
         root_path: pickedPath,
         name: preferredName,
         icon: preferredIcon,
+        is_repo_root: true,
       });
       this.historyStack = [];
       this.historyIndex = -1;
@@ -597,9 +598,9 @@ export class WorkspaceStore {
       const summary =
         result.added + result.updated + result.removed > 0
           ? `+${result.added} · ~${result.updated} · -${result.removed}`
-          : "indexed";
+          : "blueprint ready";
       const truncSuffix = result.truncated ? " · capped at 5000 files" : "";
-      pushToast(`Opened live folder "${result.space.name}" (${summary}${truncSuffix})`, {
+      pushToast(`Opened project "${result.space.name}" (${summary}${truncSuffix})`, {
         tone: "success",
         durationMs: 4200,
       });

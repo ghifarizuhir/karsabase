@@ -139,73 +139,36 @@
     </button>
 
     <header class="modal-header">
-      <h2 class="modal-title">Add a new space</h2>
+      <h2 class="modal-title">Add a new project</h2>
       <p class="modal-subtitle">
-        Bring in a folder from your computer, or start fresh right here.
+        Link a repository folder to store its blueprint in <code>.karsabase/</code>, or draft a local blueprint first.
       </p>
     </header>
 
-    {#if hasFolderOptions}
+    {#if onOpenLinkedFolder}
       <div class="grouped-card">
-        {#if onOpenLinkedFolder}
-          <div class="option-row">
-            <span class="row-tile sync" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M2 6a2 2 0 0 1 2-2h5.2a2 2 0 0 1 1.6.8L12 6.5h8a2 2 0 0 1 2 2v1H3.6a2 2 0 0 0-1.6.8V6Z" opacity="0.85" />
-                <path d="M3.6 11H21a1 1 0 0 1 .96 1.28l-2 6.5A2 2 0 0 1 18.05 20H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 1.6-2Z" />
-              </svg>
+        <div class="option-row">
+          <span class="row-tile sync" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M2 6a2 2 0 0 1 2-2h5.2a2 2 0 0 1 1.6.8L12 6.5h8a2 2 0 0 1 2 2v1H3.6a2 2 0 0 0-1.6.8V6Z" opacity="0.85" />
+              <path d="M3.6 11H21a1 1 0 0 1 .96 1.28l-2 6.5A2 2 0 0 1 18.05 20H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 1.6-2Z" />
+            </svg>
+          </span>
+          <div class="row-copy">
+            <span class="row-title">Open Project Repo</span>
+            <span class="row-desc">
+              Creates <code>.karsabase/</code> inside your repo with two-way YAML sync.
             </span>
-            <div class="row-copy">
-              <span class="row-title">Sync with a folder</span>
-              <span class="row-desc">
-                Work directly with local Markdown files.
-              </span>
-            </div>
-            <button
-              type="button"
-              class="pill-btn"
-              disabled={isBusy}
-              onclick={handleOpenLinkedClick}
-            >
-              {isOpeningLinked ? "Opening…" : "Sync"}
-            </button>
           </div>
-        {/if}
-
-        {#if onOpenLinkedFolder && onImportSpaceFolder}
-          <div class="row-divider" aria-hidden="true"></div>
-        {/if}
-
-        {#if onImportSpaceFolder}
-          <input
-            bind:this={folderInputEl}
-            type="file"
-            multiple
-            class="hidden-file-input"
-            onchange={handleFolderPicked}
-          />
-          <div class="option-row">
-            <span class="row-tile copy" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M2 6a2 2 0 0 1 2-2h5.2a2 2 0 0 1 1.6.8L12 6.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6Z" />
-              </svg>
-            </span>
-            <div class="row-copy">
-              <span class="row-title">Copy from a folder</span>
-              <span class="row-desc">
-                Import a copy. Original folder stays untouched.
-              </span>
-            </div>
-            <button
-              type="button"
-              class="pill-btn"
-              disabled={isBusy}
-              onclick={() => folderInputEl?.click()}
-            >
-              {isImportingFolder ? "Copying…" : "Import"}
-            </button>
-          </div>
-        {/if}
+          <button
+            type="button"
+            class="pill-btn"
+            disabled={isBusy}
+            onclick={handleOpenLinkedClick}
+          >
+            {isOpeningLinked ? "Opening…" : "Open"}
+          </button>
+        </div>
       </div>
     {/if}
 
@@ -220,7 +183,7 @@
           <span class="row-tile plus" aria-hidden="true">
             <Icon name="plus" size={18} color="var(--text-secondary)" />
           </span>
-          <span class="create-trigger-label">Create a new space</span>
+          <span class="create-trigger-label">New Local Blueprint</span>
         </button>
       {:else}
         <form
@@ -236,13 +199,13 @@
               bind:this={nameInputEl}
               class="name-input"
               type="text"
-              placeholder="Name your space (e.g. Work, Study)…"
+              placeholder="Project name (e.g. Tokoku, My SaaS)…"
               bind:value={spaceName}
               disabled={isBusy}
               required
             />
             <span class="create-hint">
-              Starts with Pages, Tasks, Bookmarks &amp; Boards.
+              Starts with Brief, Board, Spec, Task &amp; Decision.
             </span>
           </div>
           <button
@@ -340,11 +303,6 @@
     padding: 16px 0;
   }
 
-  .row-divider {
-    height: 1px;
-    background: var(--border-subtle);
-  }
-
   .row-tile {
     width: 42px;
     height: 42px;
@@ -359,11 +317,6 @@
 
   .row-tile.sync {
     background: #16a34a;
-    color: #ffffff;
-  }
-
-  .row-tile.copy {
-    background: #2563eb;
     color: #ffffff;
   }
 
@@ -518,7 +471,4 @@
     padding-left: 2px;
   }
 
-  .hidden-file-input {
-    display: none;
-  }
 </style>

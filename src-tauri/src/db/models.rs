@@ -7,6 +7,7 @@ pub struct Space {
     pub icon: String,
     pub source_kind: String,
     pub root_path: Option<String>,
+    pub repo_root: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -158,6 +159,10 @@ pub struct OpenLinkedFolderInput {
     pub root_path: String,
     pub name: Option<String>,
     pub icon: Option<String>,
+    #[serde(default)]
+    pub blueprint_subdir: Option<String>,
+    #[serde(default)]
+    pub is_repo_root: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

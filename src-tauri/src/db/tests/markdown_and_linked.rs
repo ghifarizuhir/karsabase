@@ -4,11 +4,11 @@ use super::*;
 fn markdown_export_and_import_roundtrip_blocks_and_fts() {
     let mut conn = setup_test_db();
     let snapshot = load_workspace_snapshot(&conn).expect("snapshot");
-    let page_type = snapshot
+    let spec_type = snapshot
         .object_types
         .iter()
-        .find(|t| t.key == "page")
-        .expect("page type");
+        .find(|t| t.key == "spec")
+        .expect("spec type");
 
     let md = "---\ntitle: \"Ignored\"\n---\n# Main Title\n\nIntro paragraph with UniqueMdToken\n\n- [x] Done task\n- [ ] Open task\n- Bullet item\n> Inspiring quote\n---\n```rust\nfn main() {}\n```\n";
 
@@ -16,7 +16,7 @@ fn markdown_export_and_import_roundtrip_blocks_and_fts() {
         &mut conn,
         ImportMarkdownInput {
             space_id: snapshot.active_space_id.clone(),
-            type_id: page_type.id.clone(),
+            type_id: spec_type.id.clone(),
             title: "Imported Spec".to_string(),
             markdown: md.to_string(),
         },
@@ -54,11 +54,11 @@ fn markdown_export_and_import_roundtrip_blocks_and_fts() {
 fn markdown_table_and_numbered_list_roundtrip_and_fts() {
     let mut conn = setup_test_db();
     let snapshot = load_workspace_snapshot(&conn).expect("snapshot");
-    let page_type = snapshot
+    let spec_type = snapshot
         .object_types
         .iter()
-        .find(|t| t.key == "page")
-        .expect("page type");
+        .find(|t| t.key == "spec")
+        .expect("spec type");
 
     let md = "1. First step\n2. Second step\n\n| Feature | Syntax | Notes |\n| --- | :---: | ---: |\n| Table | `\\| ... \\|` | Contains TableCellSearchToken |\n| List | `1. Item` | Ordered |\n";
 
@@ -66,7 +66,7 @@ fn markdown_table_and_numbered_list_roundtrip_and_fts() {
         &mut conn,
         ImportMarkdownInput {
             space_id: snapshot.active_space_id.clone(),
-            type_id: page_type.id.clone(),
+            type_id: spec_type.id.clone(),
             title: "Table Test".to_string(),
             markdown: md.to_string(),
         },
@@ -151,7 +151,7 @@ fn import_space_from_folder_creates_space_blocks_tags_and_fts() {
     let snap = load_workspace_snapshot_for_space(&conn, Some(&result.space.id))
         .expect("load imported space snapshot");
     assert_eq!(snap.objects.len(), 2);
-    assert_eq!(snap.object_types.len(), 4);
+    assert_eq!(snap.object_types.len(), 5);
 
     let alpha = snap
         .objects
@@ -236,6 +236,8 @@ fn linked_folder_space_roundtrip_conflict_sync_and_unlink() {
             root_path: root.to_string_lossy().to_string(),
             name: Some("Agent Harness".to_string()),
             icon: Some("🤖".to_string()),
+            blueprint_subdir: None,
+            is_repo_root: Some(false),
         },
     )
     .expect("open linked folder space");
@@ -251,6 +253,8 @@ fn linked_folder_space_roundtrip_conflict_sync_and_unlink() {
             root_path: root.to_string_lossy().to_string(),
             name: None,
             icon: None,
+            blueprint_subdir: None,
+            is_repo_root: Some(false),
         },
     )
     .expect("reopen linked folder space");
@@ -421,6 +425,8 @@ fn linked_board_mirrors_canonical_json_without_viewport_and_preserves_local_came
             root_path: root.to_string_lossy().to_string(),
             name: Some("Board Vault".to_string()),
             icon: None,
+            blueprint_subdir: None,
+            is_repo_root: Some(false),
         },
     )
     .expect("open linked folder");
@@ -495,6 +501,150 @@ fn linked_board_mirrors_canonical_json_without_viewport_and_preserves_local_came
     // Local camera viewport must survive external disk sync!
     assert_eq!(after_val["viewport"]["x"], 42);
     assert_eq!(after_val["viewport"]["y"], -18);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn open_project_repo_uses_karsabase_subdir_and_skips_root_readme() {
+    let root = std::env::temp_dir().join(format!("karsabase_project_repo_{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).expect("create root");
+    std::fs::write(root.join("README.md"), "# Public Repo Readme\n").expect("write readme");
+    std::fs::create_dir_all(root.join("src")).expect("mkdir src");
+
+    let mut conn = setup_test_db();
+    let opened = open_linked_folder_space(
+        &mut conn,
+        OpenLinkedFolderInput {
+            root_path: root.to_string_lossy().to_string(),
+            name: None,
+            icon: None,
+            blueprint_subdir: None,
+            is_repo_root: Some(true),
+        },
+    )
+    .expect("open project repo");
+
+    assert_eq!(opened.space.source_kind, "folder");
+    assert!(opened.space.repo_root.is_some());
+    let bp_root = opened.space.root_path.as_deref().expect("root_path");
+    assert!(bp_root.ends_with(".karsabase"), "root_path={}", bp_root);
+    assert!(root.join(".karsabase/specs").is_dir());
+    assert!(root.join(".karsabase/tasks").is_dir());
+    assert!(root.join(".karsabase/decisions").is_dir());
+    assert!(root.join(".karsabase/boards").is_dir());
+    // Root README.md must NOT be scanned into blueprint objects.
+    assert_eq!(opened.added, 0);
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn linked_frontmatter_syncs_two_way_with_types_props_and_relations() {
+    let root = std::env::temp_dir().join(format!("karsabase_fm_two_way_{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&root).expect("create root");
+    let bp = root.join(".karsabase");
+    std::fs::create_dir_all(bp.join("specs")).expect("mkdir specs");
+    std::fs::create_dir_all(bp.join("tasks")).expect("mkdir tasks");
+
+    std::fs::write(
+        bp.join("specs/auth.md"),
+        "---\ntitle: \"Auth Spec\"\ntype: spec\nspec_status: Approved\nphase: \"Phase 1 · Foundation\"\ntags: [\"auth\", \"security\"]\ncustom_meta: \"keep-me\"\n---\n\n# Auth Spec\n",
+    )
+    .expect("write spec");
+    std::fs::write(
+        bp.join("tasks/login.md"),
+        "---\ntitle: \"Build Login\"\ntype: task\nstatus: Backlog\npriority: High\nspec: \"specs/auth.md\"\nowner_note: \"preserve\"\n---\n\nImplement login form.\n",
+    )
+    .expect("write task");
+
+    let mut conn = setup_test_db();
+    let opened = open_linked_folder_space(
+        &mut conn,
+        OpenLinkedFolderInput {
+            root_path: root.to_string_lossy().to_string(),
+            name: Some("FM Test".to_string()),
+            icon: None,
+            blueprint_subdir: None,
+            is_repo_root: Some(true),
+        },
+    )
+    .expect("open repo");
+    assert_eq!(opened.added, 2);
+
+    let snap = load_workspace_snapshot_for_space(&conn, Some(&opened.space.id)).expect("snap");
+    let spec_type = snap.object_types.iter().find(|t| t.key == "spec").unwrap();
+    let task_type = snap.object_types.iter().find(|t| t.key == "task").unwrap();
+    let status_prop = snap
+        .property_defs
+        .iter()
+        .find(|p| p.key == "status")
+        .unwrap();
+    let spec_rel_prop = snap.property_defs.iter().find(|p| p.key == "spec").unwrap();
+
+    let spec_obj = snap
+        .objects
+        .iter()
+        .find(|o| o.title == "Auth Spec")
+        .unwrap();
+    let task_obj = snap
+        .objects
+        .iter()
+        .find(|o| o.title == "Build Login")
+        .unwrap();
+    assert_eq!(spec_obj.type_id, spec_type.id);
+    assert_eq!(task_obj.type_id, task_type.id);
+
+    let task_detail = get_object_detail(&conn, &task_obj.id).expect("task detail");
+    let status_val = task_detail
+        .property_values
+        .iter()
+        .find(|pv| pv.property_id == status_prop.id)
+        .expect("status synced");
+    assert_eq!(status_val.value_json, "\"Backlog\"");
+
+    // Relation frontmatter `specs/auth.md` must resolve to spec_obj.id!
+    let rel_val = task_detail
+        .property_values
+        .iter()
+        .find(|pv| pv.property_id == spec_rel_prop.id)
+        .expect("relation synced");
+    assert_eq!(
+        rel_val.value_json,
+        serde_json::json!(spec_obj.id).to_string()
+    );
+
+    // Now update status via DB API (UI/Kanban path) and verify write-back to disk YAML.
+    set_property_value(
+        &conn,
+        SetPropertyValueInput {
+            object_id: task_obj.id.clone(),
+            property_id: status_prop.id.clone(),
+            value_json: "\"Ready\"".to_string(),
+        },
+    )
+    .expect("set status");
+
+    let disk_task = std::fs::read_to_string(bp.join("tasks/login.md")).expect("read task");
+    assert!(
+        disk_task.contains("status: \"Ready\""),
+        "disk:\n{}",
+        disk_task
+    );
+    assert!(
+        disk_task.contains("spec: \"specs/auth.md\""),
+        "relation should serialize as path:\n{}",
+        disk_task
+    );
+    assert!(
+        disk_task.contains("owner_note: \"preserve\""),
+        "unknown frontmatter key must be preserved:\n{}",
+        disk_task
+    );
+
+    // Confirm check_object_disk_status sees it as unchanged (no false conflict).
+    let disk_status = check_object_disk_status(&conn, &task_obj.id).expect("disk status");
+    assert_eq!(disk_status.status, "unchanged");
 
     let _ = std::fs::remove_dir_all(&root);
 }

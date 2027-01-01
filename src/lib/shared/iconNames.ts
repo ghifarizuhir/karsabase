@@ -51,6 +51,8 @@ export type IconName =
   | "eraser"
   | "undo"
   | "redo"
+  | "stop"
+  | "clock"
   | "win-minimize"
   | "win-maximize"
   | "win-restore"
@@ -58,16 +60,22 @@ export type IconName =
 
 export function iconNameForTypeKey(key: string | undefined): IconName {
   switch ((key ?? "").toLowerCase()) {
-    case "page":
+    case "brief":
+      return "sparkles";
+    case "board":
+      return "board";
+    case "spec":
       return "page";
     case "task":
       return "task";
+    case "decision":
+      return "layers";
+    case "page":
+      return "page";
     case "note":
       return "note";
     case "bookmark":
       return "bookmark";
-    case "board":
-      return "board";
     default:
       return "layers";
   }

@@ -175,6 +175,7 @@ pub fn import_space_from_folder(
             icon,
             source_kind: "db".to_string(),
             root_path: None,
+            repo_root: None,
             created_at: now,
             updated_at: now,
         },

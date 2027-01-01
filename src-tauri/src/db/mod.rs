@@ -1,3 +1,4 @@
+mod agent_runs;
 mod attachments;
 mod audit;
 mod blocks;
@@ -13,6 +14,7 @@ mod seed;
 mod spaces;
 mod views;
 
+pub use agent_runs::*;
 pub use attachments::*;
 pub use audit::*;
 pub use blocks::*;

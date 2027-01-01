@@ -24,7 +24,7 @@ pub fn get_linked_space_root(conn: &Connection, space_id: &str) -> Result<Option
 
 pub(super) fn fetch_space_by_id(conn: &Connection, space_id: &str) -> Result<Space> {
     conn.query_row(
-        "SELECT id, name, icon, source_kind, root_path, created_at, updated_at FROM spaces WHERE id = ?1",
+        "SELECT id, name, icon, source_kind, root_path, repo_root, created_at, updated_at FROM spaces WHERE id = ?1",
         [space_id],
         |row| {
             Ok(Space {
@@ -33,8 +33,9 @@ pub(super) fn fetch_space_by_id(conn: &Connection, space_id: &str) -> Result<Spa
                 icon: row.get(2)?,
                 source_kind: row.get(3)?,
                 root_path: row.get(4)?,
-                created_at: row.get(5)?,
-                updated_at: row.get(6)?,
+                repo_root: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
             })
         },
     )
@@ -49,7 +50,7 @@ pub fn load_workspace_snapshot_for_space(
     requested_space_id: Option<&str>,
 ) -> Result<WorkspaceSnapshot> {
     let mut space_stmt = conn.prepare(
-        "SELECT id, name, icon, source_kind, root_path, created_at, updated_at FROM spaces ORDER BY created_at ASC, rowid ASC",
+        "SELECT id, name, icon, source_kind, root_path, repo_root, created_at, updated_at FROM spaces ORDER BY created_at ASC, rowid ASC",
     )?;
     let spaces = space_stmt
         .query_map([], |row| {
@@ -59,8 +60,9 @@ pub fn load_workspace_snapshot_for_space(
                 icon: row.get(2)?,
                 source_kind: row.get(3)?,
                 root_path: row.get(4)?,
-                created_at: row.get(5)?,
-                updated_at: row.get(6)?,
+                repo_root: row.get(5)?,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
             })
         })?
         .collect::<Result<Vec<_>>>()?;
@@ -176,7 +178,7 @@ pub fn create_space(conn: &mut Connection, input: CreateSpaceInput) -> Result<Sp
 
     let tx = conn.transaction()?;
     tx.execute(
-        "INSERT INTO spaces (id, name, icon, source_kind, root_path, created_at, updated_at) VALUES (?1, ?2, ?3, 'db', NULL, ?4, ?5)",
+        "INSERT INTO spaces (id, name, icon, source_kind, root_path, repo_root, created_at, updated_at) VALUES (?1, ?2, ?3, 'db', NULL, NULL, ?4, ?5)",
         params![id, name, icon, now, now],
     )?;
 
@@ -189,6 +191,7 @@ pub fn create_space(conn: &mut Connection, input: CreateSpaceInput) -> Result<Sp
         icon,
         source_kind: "db".to_string(),
         root_path: None,
+        repo_root: None,
         created_at: now,
         updated_at: now,
     })
@@ -222,6 +225,7 @@ pub fn update_space(conn: &Connection, input: UpdateSpaceInput) -> Result<Space>
         icon,
         source_kind: existing.source_kind,
         root_path: existing.root_path,
+        repo_root: existing.repo_root,
         created_at: existing.created_at,
         updated_at: now,
     })

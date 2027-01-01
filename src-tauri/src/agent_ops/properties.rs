@@ -47,7 +47,14 @@ pub fn resolve_document_type_id(
     }
 
     conn.query_row(
-        "SELECT id FROM object_types WHERE space_id = ?1 AND layout != 'board' ORDER BY CASE WHEN key='page' THEN 0 ELSE 1 END LIMIT 1",
+        "SELECT id FROM object_types WHERE space_id = ?1 AND layout != 'board'
+         ORDER BY CASE key
+             WHEN 'spec' THEN 0
+             WHEN 'brief' THEN 1
+             WHEN 'page' THEN 2
+             ELSE 3
+         END
+         LIMIT 1",
         [space_id],
         |r| r.get(0),
     )

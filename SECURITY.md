@@ -41,8 +41,14 @@ Status: ✅ ada kontrol · ⚠️ parsial / ada gap · ❌ belum ada
 - [x] Tidak ada `{@html}` / `innerHTML` di frontend — Svelte escaping aktif
 - [x] Mermaid `securityLevel: "strict"` + sanitasi DOMPurify sebelum render (`src/lib/mermaid.ts`)
 - [x] CSP ketat: `script-src 'self'` tanpa `unsafe-eval`, `object-src 'none'`, `frame-ancestors 'none'` (`src-tauri/tauri.conf.json`)
-- [x] Tidak ada eksekusi shell / `Command::new` di backend
+- [x] `agent_runner` hanya men-spawn binary CLI dari allowlist adapter (`agy`, `opencode`, `claude`, `codex`) dan `git` dengan argumen statis tanpa shell injection (`src-tauri/src/agent_runner/`); prompt panjang dikirim via stdin atau temp file (`--file`) dan dibersihkan otomatis saat run selesai.
 - [ ] Jika nanti link markdown dirender sebagai `<a href>`, allowlist skema `http`/`https` saja
+
+### Agent Runner & BYOK Controls (`v0.3.0`) ✅
+
+- [x] **Ephemeral scoped keys**: setiap run menerbitkan key `krt_` sementara dengan `is_ephemeral = 1` scoped ketat ke 1 `space_id`, otomatis di-revoke via `Drop` guard dan saat startup recovery (`auth.rs`, `agent_runner/mod.rs`).
+- [x] **Process tree termination**: Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) dan Unix process group (`killpg`) mencegah sub-proses zombie saat user menekan **Stop Agent** atau menutup aplikasi (`agent_runner/process_guard.rs`).
+- [x] **Secure BYOK secret store**: API key provider opsional disimpan terpisah di `<app_data_dir>/agent_secrets.json` (bukan di SQLite), ketat berbasis allowlist 5 key (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`), ditulis atomik dengan permission owner-only (`0600` Unix / DACL Windows), hanya mengembalikan preview ter-masking ke frontend, dan hanya mencatat nama key di `audit_log` (`agent_runner/secrets.rs`).
 
 ### A04 — Insecure Design ⚠️
 
