@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { LinkedSyncResult, PendingPairingView } from "$lib/domain/types";
 import {
   FOLDER_OBJ_A,
@@ -116,16 +116,16 @@ import { WorkspaceStore } from "./workspace.svelte";
 import { disposeToasts, toastState } from "./toasts.svelte";
 
 type MockedSyncHooks = {
-  [K in keyof Required<SyncHooks>]: ReturnType<typeof vi.fn>;
+  [K in keyof Required<SyncHooks>]: Mock<NonNullable<SyncHooks[K]>>;
 };
 
 let hooks: MockedSyncHooks;
 let ws: WorkspaceStore;
 let sync: SyncController;
 let unlisten: {
-  vault: ReturnType<typeof vi.fn>;
-  pairing: ReturnType<typeof vi.fn>;
-  local: ReturnType<typeof vi.fn>;
+  vault: Mock<() => void>;
+  pairing: Mock<() => void>;
+  local: Mock<() => void>;
 };
 let listeners: {
   vault?: (payload: { space_id: string }) => void;

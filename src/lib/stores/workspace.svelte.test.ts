@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type {
   CreateObjectTypeInput,
   CreatePropertyDefInput,
@@ -102,9 +102,9 @@ import { WorkspaceStore } from "./workspace.svelte";
 import { disposeToasts, toastState } from "./toasts.svelte";
 
 type Hooks = {
-  beforeNavigate: ReturnType<typeof vi.fn>;
-  closeMenus: ReturnType<typeof vi.fn>;
-  focusTitleInput: ReturnType<typeof vi.fn>;
+  beforeNavigate: Mock<() => void | Promise<void>>;
+  closeMenus: Mock<() => void>;
+  focusTitleInput: Mock<() => void>;
 };
 
 let hooks: Hooks;
